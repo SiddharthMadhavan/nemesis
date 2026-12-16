@@ -30,9 +30,10 @@ fs.writeFileSync('package.json', JSON.stringify({type:'module'}));
 })().catch(() => process.exit(1));`;
 
 export function validateCase(item: Case) {
-  if (!Array.isArray(item.steps) || !item.steps.length || item.steps.length > 32 || JSON.stringify(item).length > 32768) throw Error();
+  if (!item || !Array.isArray(item.steps) || !item.steps.length || item.steps.length > 32 || JSON.stringify(item).length > 32768) throw Error();
   for (const { request, status, fields } of item.steps) {
-    if (!['GET','POST','PUT','PATCH','DELETE'].includes(request.method) || !/^\/[\w./?&=%-]*$/.test(request.url) ||
+    if (!request || typeof request.url !== 'string' || !['GET','POST','PUT','PATCH','DELETE'].includes(request.method) ||
+        !/^\/(?!\/)[\w./?&=%-]*$/.test(request.url) ||
         Object.keys(request).some(k => !['method','url','payload'].includes(k)) ||
         !Number.isInteger(status) || status < 200 || status > 499 || Object.getPrototypeOf(fields) !== Object.prototype ||
         Object.entries(fields).some(([k, v]) => !/^[\w-]+(?:\.[\w-]+)*$/.test(k) ||
@@ -58,25 +59,56 @@ export async function blackBox(image: string, files: Snapshot, item: Case): Prom
   if (!/^sha256:[0-9a-f]{64}$/.test(image)) throw Error();
   canonical(files);
   validateCase(item);
+  const output = await isolated(image, driver, JSON.stringify({ files, requests: item.steps.map(step => step.request) }));
+  return compare(item, JSON.parse(output));
+}
+
+export async function publicSuite(image: string, files: Snapshot, tests: Snapshot) {
+  canonical(files);
+  if (!Object.keys(tests).length || !Object.keys(tests).every(k => /^tests\/[\w-]+\.test\.ts$/.test(k))) throw Error();
+  const program = `
+const fs = require('node:fs');
+const {execFileSync} = require('node:child_process');
+const inputs = JSON.parse(fs.readFileSync(0, 'utf8'));
+for (const [name, text] of Object.entries(inputs)) {
+  fs.mkdirSync(require('node:path').dirname(name), {recursive: true});
+  fs.writeFileSync(name, text, {flag:'wx'});
+}
+fs.writeFileSync('package.json', JSON.stringify({type:'module'}));
+fs.writeFileSync('tsconfig.json', JSON.stringify({compilerOptions:{target:'ES2022',module:'NodeNext',strict:true,noEmit:true,skipLibCheck:true,types:['node']}}));
+execFileSync(process.execPath, ['/node_modules/typescript/bin/tsc','--noEmit'], {stdio:'ignore'});
+const report = JSON.parse(execFileSync(process.execPath, ['/node_modules/vitest/vitest.mjs','run','--no-cache','--no-file-parallelism','--reporter=json'], {encoding:'utf8',maxBuffer:2097152}));
+if (!report.success || !report.numPassedTests || report.numPassedTests !== report.numTotalTests || report.testResults.length !== Object.keys(inputs).filter(n => n.startsWith('tests/')).length) process.exit(1);
+process.stdout.write('ok');`;
+  if (await isolated(image, program, JSON.stringify({ ...files, ...tests }), 60_000) !== 'ok') throw Error();
+}
+
+async function isolated(image: string, program: string, payload: string, timeout = 15_000) {
+  if (!/^sha256:[0-9a-f]{64}$/.test(image)) throw Error();
   const binary = process.platform === 'win32' ? 'C:\\Program Files\\Docker\\Docker\\resources\\bin\\docker.exe' : '/usr/bin/docker';
   const cwd = await mkdtemp(join(tmpdir(), 'operator-'));
   const name = `evaluation-${randomUUID()}`;
   const invoke = (args: string[], input = '') => new Promise<string>((resolve, reject) => {
     const child = execFile(binary, ['--config', cwd, ...args], { cwd, env: { SystemRoot: process.env.SystemRoot },
-      timeout: 15_000, maxBuffer: 256 * 1024, killSignal: 'SIGKILL', windowsHide: true, encoding: 'utf8' },
+      timeout, maxBuffer: 256 * 1024, killSignal: 'SIGKILL', windowsHide: true, encoding: 'utf8' },
     (error, out) => error ? reject(new Error('Guest unavailable')) : resolve(out));
     child.stdin?.on('error', () => { /* checked on exit */ });
     child.stdin?.end(input);
   });
+  let started = false;
   try {
+    const config = JSON.parse(await invoke(['image', 'inspect', '--format', '{{json .Config}}', image]));
+    if (config.Volumes || !Array.isArray(config.Env) || config.Env.some((v: string) => !/^(?:PATH|NODE_VERSION|YARN_VERSION|HOME)=/.test(v))) {
+      throw new Error('Unapproved image configuration');
+    }
+    started = true;
     const output = await invoke(['run', '--name', name, '-i', '--pull=never', '--read-only', '--network=none',
       '--user=10001:10001', '--cap-drop=ALL', '--security-opt=no-new-privileges', '--pids-limit=64', '--cpus=1',
       '--memory=512m', '--memory-swap=512m', '--no-healthcheck', '--log-driver=none', '--workdir=/work',
       '--tmpfs=/work:rw,noexec,nosuid,nodev,size=8m,uid=10001,gid=10001,mode=0700',
-      '--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=32m,mode=1777', '--entrypoint=/usr/local/bin/node', image, '-e', driver],
-    JSON.stringify({ files, requests: item.steps.map(step => step.request) }));
-    return compare(item, JSON.parse(output));
+      '--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=32m,mode=1777', '--entrypoint=/usr/local/bin/node', image, '-e', program], payload);
+    return output;
   } finally {
-    try { await invoke(['rm', '--force', name]); } finally { await rm(cwd, { recursive: true, force: true }); }
+    try { if (started) await invoke(['rm', '--force', name]); } finally { await rm(cwd, { recursive: true, force: true }); }
   }
 }

@@ -71,6 +71,7 @@ export function evaluationServer(key: Buffer, baseline: Snapshot, total: number,
         try { result = sanitize(digest, total, await score(files)); } finally { busy = false; }
         receipts.set(digest, result);
       }
+      requireValid(clock() < deadline);
       const output = JSON.stringify(result);
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', Connection: 'close',
         'X-Signature': sign(key, `response:${nonce}:${output}`) });
