@@ -1,4 +1,14 @@
-# Phase 1 implementation plan
+# Implementation plan
+
+## Phase 2: realistic target integration
+
+Preserve QuickJS, the score contracts and Phase 1 journal. Add a separate typed snapshot, Vitest probe, canonical replacement set and immutable Docker image contract rather than a universal runner. Use supervised, schema-bound Tirion workers and the same Omega activity pattern, with a separate project journal. First reproduce a stable assertion twice; then require a fresh isolated build, public suite and identical probe for each candidate.
+
+Publish only explicitly authorized draft PRs against the reviewed testbed main revision. Bind the independent REST decision to patch, head, Actions run and PR analysis. Per the [December 16 maintainer clarification](https://github.com/tirioncode/tirion/discussions/4), a dedicated read-only User MCP server can advise Blue on Free; it is not a gate or a dependency of Phase 1. Do not use Vortex. Bound feedback to one follow-up. No scheduling, adaptive optimization, UI or merge automation.
+
+Outstanding proof requires an [independently authored public baseline](TESTBED_SPEC.md), an operator-approved Linux image, authenticated MCP calls and actual PR-specific Cloud evidence. See [handover](HANDOVER.md) and [recovery](EXECUTION_LIFECYCLE.md). The historical Phase 1 plan below is not current publication policy.
+
+## Phase 1 implementation plan
 
 ## Findings before implementation
 

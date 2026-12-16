@@ -1,5 +1,35 @@
 # Tool integration notes
 
+## Phase 2 hosted SonarQube
+
+Follow the [December 16 maintainer correction](https://github.com/tirioncode/tirion/discussions/4), not the earlier per-run `--mcp-config` example. Interactive sign-in is not an unattended credential. Merge the following into **User** settings (`tirion storage paths` → home → `config/user-settings.toml`), appending to existing arrays and tables, not duplicating them. This example targets the EU endpoint. Supply a minimally privileged user token through `SONARQUBE_TOKEN` from an external secret store. Never write it into TOML, logs, model input or the repository.
+
+```toml
+[permissions]
+allow = [
+  "MCP(mcp__sonarqube_ci__get_project_quality_gate_status)",
+  "MCP(mcp__sonarqube_ci__search_sonar_issues_in_projects)",
+]
+
+[mcp.servers.sonarqube_ci]
+transport = "http"
+url = "https://api.sonarcloud.io/mcp"
+bearer_token_env_var = "SONARQUBE_TOKEN"
+http_headers = { SONARQUBE_ORG = "siddharthmadhavan" }
+enabled_tools = ["get_project_quality_gate_status", "search_sonar_issues_in_projects"]
+required = false
+```
+
+The server is optional globally so that its absence does not disable unrelated, deliberately token-free workers. Unlike the discussion's globally required example, the advisory path fails closed locally: a missing binding, CLI failure, degraded server, missing successful tool counts or malformed reply cannot authorize follow-up. Counts do not prove which distinct calls ran or that model advice is correct. A bounded list of rule IDs, relative source paths and lines may guide **one** subsequent tool-free Blue proposal after an independently failed PR gate. Only REST evidence can approve it.
+
+```powershell
+tirion config validate --strict
+tirion permissions check mcp --target mcp__sonarqube_ci__get_project_quality_gate_status
+tirion permissions check mcp --target mcp__sonarqube_ci__search_sonar_issues_in_projects
+```
+
+Both must resolve to User `allow`. `--deny-tool '*'` wins over allow, so Red and all source-bearing repair calls keep it; only the separate advisory invocation replaces it with exactly two `--allow-tool` filters. All use `--prompt-permission-mode fail-on-ask`, no blanket approval or network flag, no subagents and no memory saving. Never enable issue or hotspot mutations. The trusted launcher forwards the MCP binding only to the advisory process. GitHub OIDC authenticates the scanner, not MCP or the independent REST client. See [candidate analysis](CANDIDATE_ANALYSIS.md).
+
 ## Local evidence
 
 Omega 1.4.2: checked package exports, runtime imports, `dist/durable-task.d.ts`, `sqlite.d.ts`, `models.js` and `omega auth --help`. The durable APIs are **core** exports, not exports of the smaller SDK entry point. Activity handlers return `{result}` and receive `priorResults`; reusing task and epoch IDs replays successful activities. The generated `omega.agent.json` remains the portable scaffold spec, not a claim that Echo repairs software.

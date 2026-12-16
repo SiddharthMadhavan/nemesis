@@ -1,5 +1,19 @@
 # Nemesis
 
+## Phase 2: bounded TypeScript projects
+
+Read [the handover](docs/HANDOVER.md), [adapter and image contract](docs/TARGET_ADAPTER.md), [hosted SonarQube setup](docs/TOOL_INTEGRATION.md#phase-2-hosted-sonarqube) and [candidate policy](docs/CANDIDATE_ANALYSIS.md) before running. This is **not yet a live-verified benchmark**. The separate [testbed specification](docs/TESTBED_SPEC.md) is public; private evaluation material does not belong here.
+
+```powershell
+npm.cmd ci --ignore-scripts
+npm.cmd run typecheck
+npm.cmd run coverage
+# After reviewing and authorizing every public input and the pinned local Linux image:
+npm.cmd run project -- --authorize-source $absoluteCheckout $approvedSha $shiftId $imageDigest 'Public business invariant'
+```
+
+The last command transmits reviewed public source, tests and the requirement to Tirion models. Use nonsecret inputs only. It does not publish by default. No Docker means no executable project proof and no host fallback. Only after authorizing external writes to `SiddharthMadhavan/nemesis-testbed`, append `--publish-draft` **on the first invocation** with a repository-scoped `GITHUB_TOKEN` injected by the operator. This can create up to two unmerged drafts targeting `main`. Use `SONAR_TOKEN` for independent REST reads when needed; `SONARQUBE_TOKEN` is separate Blue MCP authentication. Never put tokens in arguments. Exit 0 means accepted evidence, 2 human review, 1 rejection or execution error. Reuse the same inputs, shift ID and local databases on restart.
+
 ## Phase 1: one bounded shift
 
 Start with [the implementation plan](docs/IMPLEMENTATION_PLAN.md), [live runbook and limitations](docs/BENCHMARKING.md), and [tool/authentication notes](docs/TOOL_INTEGRATION.md). The new entry point is `npm run smoke -- demo-01`, **not** `npm start`. It calls real models through headless Tirion and can incur provider charges. No Vortex, auto-merge or target writes. A local pass with no matching SonarQube Cloud result is `human-review`, not acceptance.
