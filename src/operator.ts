@@ -87,7 +87,7 @@ async function main() {
   });
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
-  console.log('Evaluator ready for six hours');
+  console.log('Evaluator ready. Start the six-hour shift within 30 minutes.');
 }
 
 export async function serveWindow(directory: string, listenPort: number, baseline: Snapshot, total: number,

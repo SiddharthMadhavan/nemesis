@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { canonical, type Snapshot } from './evaluation.ts';
+import { canonical, dockerCallMs, type Snapshot } from './evaluation.ts';
 
 export type Case = { steps: { request: { method: string; url: string; payload?: unknown }; status: number;
   fields: Record<string, string | number | boolean | null> }[] };
@@ -85,7 +85,7 @@ process.stdout.write('ok');`;
   if (await isolated(image, program, JSON.stringify({ ...files, ...tests }), 60_000) !== 'ok') throw Error();
 }
 
-async function isolated(image: string, program: string, payload: string, timeout = 15_000) {
+async function isolated(image: string, program: string, payload: string, timeout = dockerCallMs) {
   if (!/^sha256:[0-9a-f]{64}$/.test(image)) throw Error();
   const binary = process.platform === 'win32' ? 'C:\\Program Files\\Docker\\Docker\\resources\\bin\\docker.exe' : '/usr/bin/docker';
   const cwd = await mkdtemp(join(tmpdir(), 'operator-'));

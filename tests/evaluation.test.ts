@@ -3,7 +3,8 @@ import { createHmac, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import test, { type TestContext } from 'node:test';
-import { canonical, evaluate, evaluationServer, windowMs } from '../src/evaluation.ts';
+import { canonical, evaluate, evaluationServer, windowMs, setupMs, shiftMs, remainingTime,
+  evaluationLeaseMs, evaluationTimeoutMs, dockerCallMs } from '../src/evaluation.ts';
 import { compare, validateCase } from '../src/blackbox.ts';
 import { serveWindow } from '../src/operator.ts';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -54,7 +55,10 @@ test('six-hour automatic authentication, exact snapshot, bounded aggregate and c
   const first = await evaluate(key, snapshot, port);
   assert.match(first.digest, /^[a-f0-9]{64}$/);
   assert.deepEqual(first, { digest: first.digest, total: 16, passed: 11 });
-  advance(windowMs - 1);
+  advance(setupMs);
+  assert.equal(await remainingTime(key, port), shiftMs);
+  await assert.rejects(remainingTime(randomBytes(32), port));
+  advance(shiftMs - 1);
   assert.deepEqual(await evaluate(key, snapshot, port), first);
   await assert.rejects(evaluate(randomBytes(32), snapshot, port), /unavailable/);
   await assert.rejects(evaluate(key, { ...snapshot, 'src/unapproved.ts': 'a' }, port), /unavailable/);
@@ -63,7 +67,17 @@ test('six-hour automatic authentication, exact snapshot, bounded aggregate and c
   assert.equal(calls, 1);
 });
 
-test('a request still running when the six-hour window expires releases no verdict', async t => {
+test('a last-millisecond submission can drain, but new submissions stop after the full shift', async t => {
+  assert.ok(evaluationTimeoutMs > 20 * 3 * dockerCallMs);
+  assert.ok(evaluationLeaseMs > evaluationTimeoutMs);
+  const service = await setup(t, async () => { service.advance(evaluationTimeoutMs - 1); return 16; });
+  service.advance(setupMs + shiftMs - 1);
+  assert.equal((await evaluate(service.key, snapshot, service.port)).passed, 16);
+  await assert.rejects(remainingTime(service.key, service.port));
+  await assert.rejects(evaluate(service.key, snapshot, service.port));
+});
+
+test('a request still running when the hard shutdown deadline expires releases no verdict', async t => {
   const service = await setup(t, async () => { service.advance(windowMs); return 16; });
   await assert.rejects(evaluate(service.key, snapshot, service.port), /unavailable/);
 });

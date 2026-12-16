@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { coordinate } from './analysis.js';
 import { Attempt, Digest, Gate, Id } from './contracts.js';
 import { checkProject } from './docker.js';
-import { canonical, type Snapshot, type Score } from './evaluation.ts';
+import { canonical, evaluationLeaseMs, type Snapshot, type Score } from './evaluation.ts';
 import { inspectProject, patchedSources, propose, publicText } from './project.js';
 import { digest } from './target.js';
 import { Edits, Findings, Probe, type Tirion } from './tirion.js';
@@ -142,7 +142,7 @@ export async function runProjectShift(options: Options, services = { checkProjec
     });
     journal = await SqliteOmegaDurableTaskJournalStore.open(join(options.directory, 'project-omega.sqlite'));
     const result = await runOmegaDurableTaskEpoch({ journal, steps, taskId: digest(`project:${id}`),
-      epochId: options.evaluate ? 'project-operator-v1' : 'project-v1', claimLeaseMs: 300_000 });
+      epochId: options.evaluate ? 'project-operator-v1' : 'project-v1', claimLeaseMs: options.evaluate ? evaluationLeaseMs : 300_000 });
     if (result.status !== 'succeeded') throw new Error('Incomplete project shift; resume using the same ID and evidence');
     return { id, revision: project.revision, ...decide(), ...(evaluation ? { evaluation: evaluation() } : {}), omega: result.counts };
   } finally {

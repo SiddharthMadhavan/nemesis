@@ -7,7 +7,13 @@ export type Snapshot = Record<string, string>;
 const maximum = 1024 * 1024;
 const path = '/v1/evaluate';
 export const port = 47831;
-export const windowMs = 6 * 60 * 60 * 1000;
+export const shiftMs = 6 * 60 * 60 * 1000;
+export const setupMs = 30 * 60 * 1000;
+export const dockerCallMs = 15_000;
+// Each of up to 20 scenarios inspects its image, runs a guest and removes it.
+export const evaluationTimeoutMs = 20 * 3 * dockerCallMs + 60_000;
+export const evaluationLeaseMs = evaluationTimeoutMs + 60_000;
+export const windowMs = setupMs + shiftMs + evaluationLeaseMs;
 const sha = (text: string) => createHash('sha256').update(text).digest('hex');
 const sign = (key: Buffer, data: string) => createHmac('sha256', key).update(data).digest('hex');
 function matches(expected: string, input: unknown) {
@@ -53,12 +59,24 @@ export function evaluationServer(key: Buffer, baseline: Snapshot, total: number,
     try {
       const length = Number(req.headers['content-length']);
       const nonce = req.headers['x-nonce'];
-      requireValid(req.method === 'POST' && req.url === path && req.socket.remoteAddress === '127.0.0.1' &&
+      requireValid(req.socket.remoteAddress === '127.0.0.1');
+      if (req.method === 'GET' && req.url === '/v1/ready') {
+        requireValid(typeof nonce === 'string' && /^[0-9a-f]{32}$/.test(nonce) &&
+          matches(sign(key, `ready:${nonce}`), req.headers['x-signature']));
+        const available = Math.floor(deadline - evaluationLeaseMs - clock());
+        requireValid(available > 0 && remaining > 0 && nonces.size < 512);
+        const output = String(available);
+        res.writeHead(200, { 'Cache-Control': 'no-store', Connection: 'close',
+          'X-Signature': sign(key, `remaining:${nonce}:${output}`) });
+        res.end(output);
+        return;
+      }
+      requireValid(req.method === 'POST' && req.url === path &&
         Number.isInteger(length) && length > 0 && length <= maximum && typeof nonce === 'string' && /^[a-f0-9]{32}$/.test(nonce));
       const chunks: Buffer[] = [];
       for await (const chunk of req) chunks.push(chunk);
       const body = Buffer.concat(chunks).toString('utf8');
-      requireValid(matches(sign(key, `request:${nonce}:${body}`), req.headers['x-signature']) && clock() < deadline &&
+      requireValid(matches(sign(key, `request:${nonce}:${body}`), req.headers['x-signature']) && clock() < deadline - evaluationLeaseMs &&
         nonces.size < 512 && !nonces.has(nonce) && !busy);
       nonces.add(nonce);
       const files: Snapshot = JSON.parse(body);
@@ -83,6 +101,18 @@ export function evaluationServer(key: Buffer, baseline: Snapshot, total: number,
   return server;
 }
 
+/** Authenticated preflight does not evaluate a snapshot or spend a submission. */
+export async function remainingTime(key: Buffer, localPort = port) {
+  requireValid(key.length === 32);
+  const nonce = randomBytes(16).toString('hex');
+  const response = await fetch(`http://127.0.0.1:${localPort}/v1/ready`, { redirect: 'error',
+    signal: AbortSignal.timeout(5000), headers: { 'X-Nonce': nonce, 'X-Signature': sign(key, `ready:${nonce}`) } });
+  requireValid(response.status === 200);
+  const body = await response.text();
+  requireValid(/^\d{1,8}$/.test(body) && matches(sign(key, `remaining:${nonce}:${body}`), response.headers.get('x-signature')));
+  return Number(body);
+}
+
 /** Controller only. Never forward this capability, response or diagnostic output to model workers. */
 export async function evaluate(key: Buffer, files: Snapshot, localPort = port): Promise<Score> {
   const body = canonical(files);
@@ -91,7 +121,7 @@ export async function evaluate(key: Buffer, files: Snapshot, localPort = port): 
   return new Promise((resolve, reject) => {
     const fail = () => reject(new Error('Evaluation unavailable'));
     const req = request({ hostname: '127.0.0.1', port: localPort, method: 'POST', path, agent: false,
-      signal: AbortSignal.timeout(180_000), headers: { 'Content-Length': Buffer.byteLength(body),
+      signal: AbortSignal.timeout(evaluationTimeoutMs), headers: { 'Content-Length': Buffer.byteLength(body),
         'X-Nonce': nonce, 'X-Signature': sign(key, `request:${nonce}:${body}`) } }, async res => {
       try {
         requireValid(res.statusCode === 200);
