@@ -16,6 +16,7 @@
     "skills.ts",
     "scripts/**/*.ts",
     "src/**/*.ts",
-    "tests/**/*.ts"
+    "tests/**/*.ts",
+    "fixtures/**/*.ts"
   ]
 }
