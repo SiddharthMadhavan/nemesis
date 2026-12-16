@@ -1,4 +1,14 @@
-# Windows operator runbook
+# Windows operator: hackathon MVP
+
+Use the [three-step quickstart](../README.md#hackathon-mvp-public-checkout-demo). It requires one local Docker Desktop engine, no admin setup, daemon, new accounts, private files or model credentials. **Do not run the private installer for this demo.** It refuses existing accounts, including the previously created `NemesisEvaluator`.
+
+The launcher uses the local `nemesis-testbed-deps:aa67125` dependency image on a trusted engine. On a cache miss it archives only the Dockerfile, `.dockerignore` and npm manifests from the exact public infrastructure commit, not the sibling working tree. It resolves an immutable image ID and checks a disposable worker for isolation and repeatable execution. A missing prerequisite or failed check stops the run; no host fallback. The isolation check's math example is separate from the checkout score.
+
+The public Fastify fixture is four TypeScript modules, one protected regression suite and 16 stateless cases. The scorer runs another network-disabled container and compares status and fields in the controller. Only requests and source enter the scoring guest. All cases share a process and all expectations are public. This is an independent computation, **not confidential custody**, adversarial anti-cheating, a realistic transactional backend or a measure of unseen defects. No private input, draft publication, MCP call or Cloud acceptance is available in this mode. Use [candidate analysis](CANDIDATE_ANALYSIS.md) only for a separately authorized real testbed revision.
+
+`paused` means one trial finished; `solved` means all public checks pass. `budget` stops new work; `human-review` stops on uncertainty. The CLI returns 2 on review or no cumulative improvement; PowerShell reports nonzero exits as errors. Keep the ignored `.nemesis/demo` databases and pending temporary checkout for [recovery](EXECUTION_LIFECYCLE.md#public-demo-recovery). A live claim must expire before replay. Do not switch image or worker mode mid-run.
+
+## Optional private architecture — not part of MVP setup
 
 The code here defines a protocol, installer and verification harness, **not** a private benchmark. No reference, change list, private cases or authoring transcripts belong in either repository. Use this procedure on a dedicated, trusted Windows workstation. The controller account must be distinct from the operator, non-elevated and trusted to handle public code and a short-lived submission capability. Model workers are **not** interactive users of that account. They have no shell or file tools. Never let a runtime worker run arbitrary host commands.
 

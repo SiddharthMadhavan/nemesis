@@ -1,10 +1,14 @@
 # Implementation plan
 
+## Hackathon scope
+
+The [public demonstration](../README.md#hackathon-mvp-public-checkout-demo) takes priority over private provisioning. Reuse the project adapter, supervised workers, Docker and Omega. Only the synthetic checkout demo adds a six-hour local scheduler and [adaptive selection](STRATEGY_ENGINE.md). Keep all inputs public, scoring separate from repair, and no publication path. A shared engine and two Windows accounts do not establish private custody. Defer private authoring until the stronger boundary below is independently verified.
+
 ## Phase 2: realistic target integration
 
 Preserve QuickJS, the score contracts and Phase 1 journal. Add a separate typed snapshot, Vitest probe, canonical replacement set and immutable Docker image contract rather than a universal runner. Use supervised, schema-bound Tirion workers and the same Omega activity pattern, with a separate project journal. First reproduce a stable assertion twice; then require a fresh isolated build, public suite and identical probe for each candidate.
 
-Publish only explicitly authorized draft PRs against the reviewed testbed main revision. Bind the independent REST decision to patch, head, Actions run and PR analysis. Per the [December 16 maintainer clarification](https://github.com/tirioncode/tirion/discussions/4), a dedicated read-only User MCP server can advise Blue on Free; it is not a gate or a dependency of Phase 1. Do not use Vortex. Bound feedback to one follow-up. No scheduling, adaptive optimization, UI or merge automation.
+Publish only explicitly authorized draft PRs against the reviewed testbed main revision. Bind the independent REST decision to patch, head, Actions run and PR analysis. Per the [December 16 maintainer clarification](https://github.com/tirioncode/tirion/discussions/4), a dedicated read-only User MCP server can advise Blue on Free; it is not a gate or a dependency of Phase 1. Do not use Vortex. Bound feedback to one follow-up. No scheduling or adaptive optimization for real candidate publication, no UI or merge automation.
 
 The [dedicated Windows operator](OPERATOR.md) stages an independently authored public baseline only after the reference and baseline both pass public tests and each private scenario passes a four-way differential check. An opt-in final Omega activity authenticates the complete candidate and records only a digest and aggregate, never training feedback. Real synthetic Docker checks passed. Outstanding proof requires verified Windows account separation, an [independently authored public baseline](TESTBED_SPEC.md), unattended MCP calls and actual PR-specific Cloud evidence. See [handover](HANDOVER.md) and [recovery](EXECUTION_LIFECYCLE.md). The historical Phase 1 plan below is not current publication policy.
 

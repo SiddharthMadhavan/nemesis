@@ -1,5 +1,15 @@
 # Nemesis
 
+## Hackathon MVP: public checkout demo
+
+1. Start Docker Desktop in Linux mode. Use ordinary Windows PowerShell in this checkout, with Node 24.12+ and npm, Git for Windows and the sibling `..\nemesis-testbed` checkout containing `aa67125`. Use the default local engine, not an operator shell.
+2. Run `.\scripts\mvp.ps1 -Id demo01` for one offline trial. The launcher installs missing tools from the lockfile, builds or reuses the public dependency image, checks isolation, then runs Red, Blue and an independent API comparison. A cold install/build requires registry access; candidate code runs without networking.
+3. For an autonomous run, use `.\scripts\mvp.ps1 -Id demo01 -Shift` and leave the machine awake. The same command resumes after interruption. It keeps the first deadline, not another six hours. You may start directly with this command instead of step 2.
+
+The summary reports **public checks passed**, strategy history and `cloud: not-submitted`. Offline Red generates Vitest probes from known failing cases; Blue searches small edits. To use configured Tirion models instead, add `-Tirion` from the first invocation with a fresh ID. That authorizes sending the synthetic public sources, tests and prompts to your providers and may incur charges. Neither mode publishes a branch or accepts a patch.
+
+This is a separate Fastify fixture, **not** the private testbed. All 16 cases are visible and guide selection. Overfitting is possible; a perfect score is neither hidden-test evidence nor a SonarQube gate. See [scope, recovery and limits](docs/OPERATOR.md) and [measured results](docs/HANDOVER.md).
+
 ## Phase 2: bounded TypeScript projects
 
 Read [the handover](docs/HANDOVER.md), [adapter and image contract](docs/TARGET_ADAPTER.md), [hosted SonarQube setup](docs/TOOL_INTEGRATION.md#phase-2-hosted-sonarqube) and [candidate policy](docs/CANDIDATE_ANALYSIS.md) before running. This is **not yet a live-verified benchmark**. The separate [testbed specification](docs/TESTBED_SPEC.md) is public; private evaluation material does not belong here.
