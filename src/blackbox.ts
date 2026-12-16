@@ -59,10 +59,21 @@ export function compare(item: Case, results: unknown) {
 
 export async function blackBox(image: string, files: Snapshot, item: Case): Promise<boolean> {
   if (!/^sha256:[0-9a-f]{64}$/.test(image)) throw Error();
+  return compare(item, await responses(image, files, item));
+}
+
+async function responses(image: string, files: Snapshot, item: Case): Promise<unknown> {
   canonical(files);
   validateCase(item);
   const output = await isolated(image, driver, JSON.stringify({ files, requests: item.steps.map(step => step.request) }));
-  return compare(item, JSON.parse(output));
+  return JSON.parse(output);
+}
+
+/** Only for the public checkout simulation, whose requests each include all initial state. */
+export async function statelessChecks(image: string, files: Snapshot, item: Case) {
+  const values = await responses(image, files, item);
+  if (!Array.isArray(values) || values.length !== item.steps.length) throw Error('Invalid public result');
+  return item.steps.map((step, i) => compare({ steps: [step] }, [values[i]]));
 }
 
 export async function publicSuite(image: string, files: Snapshot, tests: Snapshot) {
@@ -93,7 +104,7 @@ async function isolated(image: string, program: string, payload: string, timeout
   const invoke = (args: string[], input = '') => new Promise<string>((resolve, reject) => {
     const child = execFile(binary, ['--config', cwd, ...args], { cwd, env: { SystemRoot: process.env.SystemRoot },
       timeout, maxBuffer: 256 * 1024, killSignal: 'SIGKILL', windowsHide: true, encoding: 'utf8' },
-    (error, out) => error ? reject(new Error('Guest unavailable')) : resolve(out));
+    (error, out) => error ? reject(new Error(`Guest ${args[0]} unavailable (${error.killed ? 'timeout' : error.code})`)) : resolve(out));
     child.stdin?.on('error', () => { /* checked on exit */ });
     child.stdin?.end(input);
   });

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { git } from '../src/git.js';
 import { inspectProject } from '../src/project.js';
 import { canonical, type Snapshot } from '../src/evaluation.js';
-import { blackBox, type Case } from '../src/blackbox.js';
+import { statelessChecks } from '../src/blackbox.js';
 import { digest } from '../src/target.js';
 
 export const rules = 'POST /checkout simulates one fresh order. Reserve up to the available units, including the last unit. ' +
@@ -73,16 +73,16 @@ export const examples = [
   status, fields: status === 200 ? { stock: cancel ? stock : stock - qty, due } : {} as Record<string, number>,
 }));
 
-export async function publicChecks(image: string, sources: Snapshot, run = blackBox) {
-  const checks: boolean[] = [];
-  for (const step of examples) checks.push(await run(image, sources, { steps: [step] } satisfies Case));
+export async function publicChecks(image: string, sources: Snapshot, run = statelessChecks) {
+  const checks = await run(image, sources, { steps: examples });
   return { digest: digest(canonical(sources)), checks };
 }
 
-export function createStore() {
+export function createStore(sources: Snapshot = store) {
+  if (Object.keys(sources).sort().join('|') !== Object.keys(store).sort().join('|')) throw Error('Unexpected demo sources');
   const root = mkdtempSync(join(tmpdir(), 'nemesis-public-'));
   for (const name of ['src', 'tests']) mkdirSync(join(root, name));
-  for (const [name, text] of Object.entries(store)) writeFileSync(join(root, name), text);
+  for (const [name, text] of Object.entries(sources)) writeFileSync(join(root, name), text);
   writeFileSync(join(root, 'tests/cart.test.ts'), regression);
   writeFileSync(join(root, 'package.json'), JSON.stringify({ type: 'module', dependencies: { fastify: '5', zod: '4', typescript: '5', vitest: '4' } }));
   git(['init', '-q', '--template='], root);

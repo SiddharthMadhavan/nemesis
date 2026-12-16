@@ -33,16 +33,18 @@ type Options = {
   red: Pick<Tirion, 'discoverProject'>; blue: Pick<Tirion, 'repairProject' | 'sonarReview'>;
   publishDraft?: { githubToken: string; sonarToken?: string };
   evaluate?: (files: Snapshot) => Promise<Score>;
+  publicDemo?: (files: Snapshot) => Promise<{ digest: string; checks: boolean[] }>;
 };
 
 /** Separate evidence and task namespace: score experiments never change format or permissions. */
 export async function runProjectShift(options: Options, services = { checkProject, coordinate }) {
   const id = Id.parse(options.shiftId);
+  if (options.publicDemo && (options.evaluate || options.publishDraft)) throw Error('Public demo cannot publish or use private scores');
   const project = inspectProject(options.authorizedTarget);
   if (project.revision !== options.revision) throw new Error('Unapproved baseline');
   const requirements = publicText(options.requirements);
   const identity = digest(JSON.stringify([project.root, project.fingerprint, requirements, options.image,
-    options.publishDraft ? [repo, projectKey] : null, ...(options.evaluate ? ['operator-v1'] : [])]));
+    options.publishDraft ? [repo, projectKey] : null, ...(options.evaluate ? ['operator-v1'] : []), ...(options.publicDemo ? ['public-v1'] : [])]));
   mkdirSync(options.directory, { recursive: true, mode: 0o700 });
   const db = new DatabaseSync(join(options.directory, 'projects.sqlite'));
   let journal: SqliteOmegaDurableTaskJournalStore | undefined;
@@ -106,7 +108,7 @@ export async function runProjectShift(options: Options, services = { checkProjec
         return services.coordinate({ ...options.publishDraft, repo, project: projectKey, baseSha: project.revision,
           digest: candidate.digest, files: candidate.files, claim });
       });
-      return { patch, local, cloud };
+      return { repair, patch, local, cloud };
     }
     const first = round(1);
     const review = stage('advice', receipt(Findings).nullable(), () => {
@@ -118,6 +120,15 @@ export async function runProjectShift(options: Options, services = { checkProjec
     const second = round(2, () => {
       const findings = review()?.output;
       return findings?.gate === 'ERROR' && findings.issues.length ? { findings, files: first.patch()!.files } : null;
+    });
+    const demo = options.publicDemo && stage('public-score', z.strictObject({ digest: Digest,
+      checks: z.array(z.boolean()).length(16) }).nullable(), async () => {
+      const patch = first.patch();
+      if (!patch || !first.local() || !intact()) return null;
+      const sources = patchedSources(project, patch);
+      const result = await options.publicDemo!(sources);
+      if (result.digest !== digest(canonical(sources))) throw Error('Score does not match candidate');
+      return result;
     });
     const evaluation = options.evaluate && stage('evaluate', aggregate.nullable(), async () => {
       const current = second.patch() ? second : first;
@@ -142,9 +153,13 @@ export async function runProjectShift(options: Options, services = { checkProjec
     });
     journal = await SqliteOmegaDurableTaskJournalStore.open(join(options.directory, 'project-omega.sqlite'));
     const result = await runOmegaDurableTaskEpoch({ journal, steps, taskId: digest(`project:${id}`),
-      epochId: options.evaluate ? 'project-operator-v1' : 'project-v1', claimLeaseMs: options.evaluate ? evaluationLeaseMs : 300_000 });
+      epochId: options.publicDemo ? 'public-v1' : options.evaluate ? 'project-operator-v1' : 'project-v1',
+      claimLeaseMs: options.evaluate || demo ? evaluationLeaseMs : 300_000 });
     if (result.status !== 'succeeded') throw new Error('Incomplete project shift; resume using the same ID and evidence');
-    return { id, revision: project.revision, ...decide(), ...(evaluation ? { evaluation: evaluation() } : {}), omega: result.counts };
+    return { id, revision: project.revision, ...decide(), ...(evaluation ? { evaluation: evaluation() } : {}),
+      ...(demo ? { demo: { reproduced: !!reproduced(), patch: first.patch(), score: demo(),
+        uncertain: [discovery(), first.repair()].some(r => r?.attempts.some(a => a.error === 'uncertain')) } } : {}),
+      omega: result.counts };
   } finally {
     journal?.close();
     db.close();

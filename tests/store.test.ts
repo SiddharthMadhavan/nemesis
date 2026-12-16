@@ -17,12 +17,14 @@ test('public checkout commits just the application and ordinary suite, not scori
   assert.equal(examples.length, 16);
 });
 
-test('public scores cover each isolated case and are bound to the complete input', async () => {
+test('public scores cover each stateless case and are bound to the complete input', async () => {
   let calls = 0;
   const result = await publicChecks('test', store, async (_image, files, item) => {
     assert.equal(files, store);
-    assert.deepEqual(item.steps, [examples[calls++]]);
-    return calls % 2 === 1;
+    return item.steps.map(step => {
+      assert.deepEqual(step, examples[calls++]);
+      return calls % 2 === 1;
+    });
   });
   assert.equal(result.digest, digest(canonical(store)));
   assert.equal(calls, 16);

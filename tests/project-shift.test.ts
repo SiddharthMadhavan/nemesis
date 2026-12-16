@@ -85,6 +85,27 @@ test('real Omega project replay: two mocked candidates, advisory feedback and in
   await assert.rejects(runProjectShift({ ...options, revision: '0'.repeat(40) }, services), /baseline/);
 });
 
+test('public demo replays the exact score without publication, private evaluation or acceptance', async t => {
+  const { options, services, calls } = setup(t);
+  let scored = 0;
+  const demo = { ...options, publishDraft: undefined, publicDemo: async (files: Record<string, string>) => {
+    scored++;
+    return { digest:digest(canonical(files)), checks:Array<boolean>(16).fill(true) };
+  } };
+  await assert.rejects(runProjectShift({ ...demo, publishDraft:options.publishDraft }, services), /Public demo/);
+  await assert.rejects(runProjectShift({ ...demo, evaluate:async () => { throw Error(); } }, services), /Public demo/);
+  const first = await runProjectShift(demo, services);
+  assert.equal(first.disposition, 'human-review');
+  assert.equal(first.demo?.reproduced, true);
+  assert.equal(first.demo?.score?.checks.length, 16);
+  const replay = await runProjectShift(demo, services);
+  assert.deepEqual(replay.demo, first.demo);
+  assert.equal(replay.omega.replayed, first.omega.total);
+  assert.equal(scored, 1);
+  assert.deepEqual(calls, { red:1, blue:1, checks:3, cloud:0, advice:0 });
+  await assert.rejects(runProjectShift({ ...demo, publicDemo:undefined }, services), /binding/);
+});
+
 test('operator evaluation is checkpointed once and cannot be removed on replay', async t => {
   const { options, services } = setup(t);
   let calls = 0;
