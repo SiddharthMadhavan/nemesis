@@ -3,6 +3,7 @@
 param(
   [ValidatePattern('^[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}$')][string]$Id = 'demo',
   [switch]$Tirion,
+  [switch]$Portfolio,
   [switch]$Shift
 )
 $ErrorActionPreference = 'Stop'
@@ -51,8 +52,12 @@ try {
   if ($image -notmatch '^sha256:[0-9a-f]{64}$') { throw 'Expected immutable local image' }
   node --import tsx scripts/check-isolation.ts $image
   Check 'Guest isolation'
-  node --import tsx scripts/demo.ts $Id $image $mode $budget
-  Check 'Public shift (exit 2 means no verified gain or review required)'
+  if ($Portfolio) {
+    node --import tsx scripts/portfolio.ts $Id $image $mode $budget
+  } else {
+    node --import tsx scripts/demo.ts $Id $image $mode $budget
+  }
+  Check 'Public shift (exit 2 means no verified gain, incomplete live rehearsal or review required)'
 } finally {
   $env:NEMESIS_DOCKER_BIN = $previousDocker
   Pop-Location
