@@ -1,0 +1,68 @@
+import assert from 'node:assert/strict';
+import { createHmac, randomBytes } from 'node:crypto';
+import { once } from 'node:events';
+import type { AddressInfo } from 'node:net';
+import test, { type TestContext } from 'node:test';
+import { canonical, evaluate, evaluationServer, windowMs } from '../src/evaluation.ts';
+import { compare, validateCase } from '../src/blackbox.ts';
+
+const snapshot = { 'src/app.ts': 'synthetic' };
+async function setup(t: TestContext, score: () => Promise<number>) {
+  const key = randomBytes(32);
+  let now = 0;
+  const server = evaluationServer(key, snapshot, 16, score, () => now);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  const port = (server.address() as AddressInfo).port;
+  return { port, key, advance: (n: number) => { now += n; } };
+}
+
+test('six-hour automatic authentication, exact snapshot, bounded aggregate and cached replay', async t => {
+  let calls = 0;
+  const { port, key, advance } = await setup(t, async () => { calls++; return 11; });
+  const first = await evaluate(key, snapshot, port);
+  assert.match(first.digest, /^[a-f0-9]{64}$/);
+  assert.deepEqual(first, { digest: first.digest, total: 16, passed: 11 });
+  advance(windowMs - 1);
+  assert.deepEqual(await evaluate(key, snapshot, port), first);
+  await assert.rejects(evaluate(randomBytes(32), snapshot, port), /unavailable/);
+  await assert.rejects(evaluate(key, { ...snapshot, 'src/unapproved.ts': 'a' }, port), /unavailable/);
+  advance(1);
+  await assert.rejects(evaluate(key, snapshot, port), /unavailable/);
+  assert.equal(calls, 1);
+});
+
+test('authenticated replay and evaluator failures reveal neither private diagnostics nor invalid counts', async t => {
+  let calls = 0;
+  const { key, port } = await setup(t, async () => {
+    if (++calls === 1) throw new Error('private canary');
+    return 17;
+  });
+  const body = canonical(snapshot);
+  const nonce = randomBytes(16).toString('hex');
+  const signature = createHmac('sha256', key).update(`request:${nonce}:${body}`).digest('hex');
+  for (let i = 0; i < 2; i++) {
+    const res = await fetch(`http://127.0.0.1:${port}/v1/evaluate`, { method: 'POST', body,
+      headers: { 'x-nonce': nonce, 'x-signature': signature } });
+    assert.equal(res.status, 403);
+    assert.equal(await res.text(), '');
+  }
+  assert.equal(calls, 1);
+  await assert.rejects(evaluate(key, snapshot, port), /^Error: Evaluation unavailable$/);
+});
+
+test('reject traversal, tests, aliases, large sources, invalid cases and fabricated or missing responses', () => {
+  for (const name of ['src/../x.ts', 'src/x.test.ts', 'tests/a.ts', 'src/x.js', 'src\\app.ts', 'src/APP.ts']) {
+    assert.throws(() => canonical({ ...snapshot, [name]: 'x' }));
+  }
+  assert.throws(() => canonical({ 'src/app.ts': 'x'.repeat(65537) }));
+  const item = { steps: [{ request: { method: 'GET', url: '/sample' }, status: 200, fields: { 'data.n': 7 } }] };
+  validateCase(item);
+  assert.ok(compare(item, [{ status: 200, body: { data: { n: 7 } } }]));
+  assert.ok(!compare(item, [{ status: 200, body: { data: { n: '7' } } }]));
+  assert.throws(() => compare(item, []));
+  assert.throws(() => compare(item, [{ status: 200 }]));
+  item.steps[0].request.url = 'file:///not-a-route';
+  assert.throws(() => validateCase(item));
+});
