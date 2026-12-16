@@ -12,13 +12,15 @@ export type Case = { steps: { request: { method: string; url: string; payload?: 
 const driver = `
 const fs = require('node:fs');
 const {files, requests} = JSON.parse(fs.readFileSync(0, 'utf8'));
+const ts = require('typescript');
 for (const [path, value] of Object.entries(files)) {
   fs.mkdirSync(require('node:path').dirname(path), {recursive:true});
-  fs.writeFileSync(path, value, {flag:'wx'});
+  const source = ts.transpileModule(value, {fileName:path,compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}});
+  fs.writeFileSync(path.slice(0,-3)+'.js', source.outputText, {flag:'wx'});
 }
 fs.writeFileSync('package.json', JSON.stringify({type:'module'}));
 (async () => {
-  const {buildApp} = await import('./src/app.ts');
+  const {buildApp} = await import('./src/app.js');
   const app = await buildApp();
   const results = [];
   for (const request of requests) {

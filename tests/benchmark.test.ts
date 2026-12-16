@@ -3,6 +3,10 @@ import test from 'node:test';
 import { materialize, validateBenchmark, verifyBenchmark, type Benchmark } from '../src/benchmark.ts';
 import { compare } from '../src/blackbox.ts';
 import { canonical } from '../src/evaluation.ts';
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { parseAuthorReply, stagePublic } from '../src/operator.ts';
 
 // Procedural, non-business fixtures only: no actual benchmark behavior or expected values.
 function synthetic(n: number): Benchmark {
@@ -49,6 +53,25 @@ test('reject incomplete, aliased, masked and unavailable experiments, including 
   assert.throws(() => validateBenchmark({ ...data, tests: { '../oops.test.ts': 'text' } }));
   data.changes[0].path = 'tests/unit.test.ts';
   assert.throws(() => validateBenchmark(data));
+});
+
+test('operator staging accepts only completed tool-free replies and exports exactly the public synthetic files', t => {
+  const data = synthetic(16);
+  const answer = { outcome: { status: 'completed' }, tools: { calls: 0 }, final_text: JSON.stringify(data) };
+  assert.throws(() => parseAuthorReply(JSON.stringify({ ...answer, tools: { calls: 1 } })));
+  assert.throws(() => parseAuthorReply(JSON.stringify({ ...answer, outcome: { status: 'failed' } })));
+  assert.throws(() => parseAuthorReply(JSON.stringify({ ...answer, final_text: 'incomplete' })));
+  const parsed = parseAuthorReply(JSON.stringify(answer));
+  const dir = mkdtempSync(join(tmpdir(), 'synthetic-export-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const stage = join(dir, 'stage');
+  stagePublic(stage, parsed);
+  assert.deepEqual(readdirSync(stage).sort(), ['API.md', 'src', 'tests']);
+  assert.deepEqual(readdirSync(join(stage, 'tests')), ['unit.test.ts']);
+  assert.deepEqual(readdirSync(join(stage, 'src')), ['app.ts']);
+  assert.equal(readFileSync(join(stage, 'src/app.ts'), 'utf8'), materialize(data)['src/app.ts']);
+  assert.equal(readFileSync(join(stage, 'API.md'), 'utf8'), data.requirements);
+  assert.throws(() => stagePublic(stage, parsed));
 });
 
 test('property: any one-field integer drift changes the verdict without rounding or coercion', () => {
