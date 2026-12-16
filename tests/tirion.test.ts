@@ -1,6 +1,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Tirion } from '../src/tirion.js';
+import { z } from 'zod';
+import { Tirion, tirionExecutable } from '../src/tirion.js';
+
+test('only accepts absolute executable overrides and never searches PATH', () => {
+  assert.equal(tirionExecutable({ NEMESIS_TIRION_BIN: process.execPath }), process.execPath);
+  for (const override of ['tirion', './bin/tirion', '']) {
+    assert.equal(tirionExecutable({ NEMESIS_TIRION_BIN: override, PATH: process.env.PATH }), undefined);
+  }
+  if (process.platform === 'win32') {
+    assert.equal(tirionExecutable({ LOCALAPPDATA: 'C:\\Local' }), 'C:\\Local\\Programs\\tirion\\tirion.exe');
+    assert.equal(tirionExecutable({ NEMESIS_TIRION_BIN: '\\bin\\tirion.exe' }), undefined);
+  }
+});
 
 const response = (structured_output: unknown) => ({ exit: 0, error: null, stdout: JSON.stringify({
   schema_version: 1, exit_code: 0, outcome: { status: 'completed' }, model_steps: 1, structured_output,
@@ -34,4 +46,47 @@ test('unit: no retry or raw output for mocked timeouts, invalid JSON or scope ch
     assert.equal(receipt.attempts.length, 1);
     assert.ok(!JSON.stringify(receipt).includes('private'));
   }
+});
+
+test('structured uses the same stdin-only invocation and validates both envelope and custom output', async () => {
+  const schema = z.strictObject({ paths: z.array(z.string()).max(2) });
+  const json = z.toJSONSchema(schema);
+  const data = { paths: ['a.js', 'b.js'] };
+  const worker = new Tirion({ model: 'runtime-model' }, async ({ args, prompt }) => {
+    assert.equal(prompt, 'source-as-data');
+    assert.ok(!args.join(' ').includes(prompt));
+    for (const [key, value] of Object.entries({
+      '--prompt': '-', '--deny-tool': '*', '--max-model-requests': '1', '--timeout': '90',
+      '--output-schema': JSON.stringify(json), '--output-schema-retries': '0', '--format': 'result-json',
+      '--build-base-model': 'runtime-model', '--prompt-permission-mode': 'fail-on-ask',
+    })) assert.equal(args[args.indexOf(key) + 1], value);
+    for (const flag of ['--no-subagents', '--no-memory-auto-save', '--ephemeral']) assert.ok(args.includes(flag));
+    return response(data);
+  });
+  assert.deepEqual((await worker.structured('source-as-data', json, schema)).output, data);
+  for (const invalid of [response({ ...data, extra: true }), { ...response(data), exit: 1 },
+    { ...response(data), stdout: JSON.stringify({ structured_output: data }) }]) {
+    const result = await new Tirion({}, async () => invalid).structured('x', json, schema);
+    assert.equal(result.output, null);
+    assert.equal(result.attempts.length, 1);
+    assert.ok(result.attempts[0].error);
+  }
+});
+
+test('cancellation prevents dispatch and trumps late retryable receipts', async () => {
+  const controller = new AbortController();
+  let calls = 0;
+  const worker = new Tirion({}, async ({ signal }) => {
+    assert.equal(signal, controller.signal);
+    calls++;
+    controller.abort();
+    return { exit: 75, stdout: 'private', error: 'unreachable' };
+  });
+  const during = await worker.structured('x', {}, z.object({}), controller.signal);
+  const before = await worker.discover('x', controller.signal);
+  for (const receipt of [during, before]) {
+    assert.equal(receipt.output, null);
+    assert.deepEqual(receipt.attempts.map(a => a.error), ['uncertain']);
+  }
+  assert.equal(calls, 1);
 });
