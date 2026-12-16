@@ -1,0 +1,38 @@
+{
+  "candidates": [
+    {
+      "description": "Baseline candidate generated from a code-first Omega agent.",
+      "id": "nemesis-baseline",
+      "metadata": {
+        "omega": {
+          "framework": {
+            "agentId": "nemesis",
+            "bundleId": "nemesis-framework",
+            "role": "baseline"
+          }
+        }
+      },
+      "spec": "../agents/nemesis.json"
+    }
+  ],
+  "constraints": {
+    "maxFailedScenarios": 0,
+    "maxFailedSuites": 0,
+    "minImprovement": 0,
+    "minScore": 1,
+    "requireAllPassed": true
+  },
+  "evalSuites": [
+    "../evals/nemesis-framework-nemesis-agent-eval.json"
+  ],
+  "id": "nemesis-framework-nemesis-agent-optimization",
+  "metadata": {
+    "omega": {
+      "framework": {
+        "agentId": "nemesis",
+        "bundleId": "nemesis-framework",
+        "optimizer": "agent"
+      }
+    }
+  }
+}

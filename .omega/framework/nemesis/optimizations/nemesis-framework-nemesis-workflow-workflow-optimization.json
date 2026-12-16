@@ -1,0 +1,43 @@
+{
+  "agents": [
+    "../agents/nemesis.json"
+  ],
+  "candidates": [
+    {
+      "agents": [
+        "../agents/nemesis.json"
+      ],
+      "description": "Baseline candidate generated from a code-first Omega workflow.",
+      "id": "nemesis-workflow-baseline",
+      "metadata": {
+        "omega": {
+          "framework": {
+            "bundleId": "nemesis-framework",
+            "role": "baseline",
+            "workflowId": "nemesis-workflow"
+          }
+        }
+      },
+      "workflow": "../workflows/nemesis-workflow.json"
+    }
+  ],
+  "constraints": {
+    "maxFailedSuites": 0,
+    "minImprovement": 0,
+    "minScore": 1,
+    "requireAllPassed": true
+  },
+  "id": "nemesis-framework-nemesis-workflow-workflow-optimization",
+  "metadata": {
+    "omega": {
+      "framework": {
+        "bundleId": "nemesis-framework",
+        "optimizer": "workflow",
+        "workflowId": "nemesis-workflow"
+      }
+    }
+  },
+  "workflowEvalSuites": [
+    "../workflow-evals/nemesis-framework-nemesis-workflow-workflow-eval.json"
+  ]
+}
