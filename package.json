@@ -6,6 +6,7 @@
     "start": "tsx quickstart.ts",
     "smoke": "tsx scripts/shift.ts --smoke",
     "shift": "tsx scripts/shift.ts",
+    "project": "tsx scripts/project.ts",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
     "coverage": "c8 --all --extension .ts --reporter=text --reporter=lcovonly npm test",
