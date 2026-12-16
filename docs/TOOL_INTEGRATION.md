@@ -1,0 +1,21 @@
+# Tool integration notes
+
+## Local evidence
+
+Omega 1.4.2: checked package exports, runtime imports, `dist/durable-task.d.ts`, `sqlite.d.ts`, `models.js` and `omega auth --help`. The durable APIs are **core** exports, not exports of the smaller SDK entry point. Activity handlers return `{result}` and receive `priorResults`; reusing task and epoch IDs replays successful activities. The generated `omega.agent.json` remains the portable scaffold spec, not a claim that Echo repairs software.
+
+OpenAI authentication: `createProviderFromModel('openai_codex:gpt-5')` rejects the vendor. Core has Codex transport support and the **Omega CLI** offers `omega auth login --openai --oauth` and `--reuse` for a local CLI login. Neither constitutes a supported import of Tirion's protected ChatGPT session into the SDK. The standard `openai:<model>` route uses `OPENAI_API_KEY`; other SDK options include Anthropic with `ANTHROPIC_API_KEY` and an explicitly configured OpenAI-compatible endpoint. Never extract or repurpose subscription tokens. Phase 1 can instead call models via Tirion profiles inside Omega activities, without requiring an Omega API key. Development settings are not rewritten.
+
+Tirion 0.5.0.983+a793bae22837: bundled `automate/headless.md`, `headless-details.md`, `headless-internals.md` and CLI help describe `--prompt -`, `--format result-json`, `--output-schema`, `structured_output`, `--deny-tool '*'`, timeout and exit codes. Only structured data crosses into the verifier. CLI installation and operator-level settings must be trusted. No Vortex required.
+
+## Official examples consulted
+
+The [Omega cookbook](https://github.com/future-agi/omega/blob/main/examples/cookbook/README.md) and tagged examples inform the design; actual signatures come from the installed packages.
+
+- [39](https://github.com/future-agi/omega/blob/v1.0.1/examples/cookbook/39-crash-safe-workflow/index.mjs): save progress and count effects after a crash. Here use durable task activities rather than graph supersteps.
+- [41](https://github.com/future-agi/omega/blob/v1.0.1/examples/cookbook/41-nightly-scheduled-agent/index.mjs): distinguish due epochs from already queued work. Scheduling is deferred.
+- [45](https://github.com/future-agi/omega/blob/v1.0.1/examples/cookbook/45-triage-handoff-desk/index.mjs): gate handoffs; Blue receives only reproduced failures.
+- [46](https://github.com/future-agi/omega/blob/v1.0.1/examples/cookbook/46-planner-solver-verifier-team/index.mjs): sequence specialists. Use executable verification instead of a model's vote.
+- [52](https://github.com/future-agi/omega/blob/v1.0.1/examples/cookbook/52-supervise-cli-subagents/index.mjs): constrain worker environment and record delivery outcomes. Never redeliver an ambiguous model submission automatically.
+
+SonarQube Cloud: [analysis lookup](https://api-docs.sonarsource.com/content/cloud/v1/openapi/apiproject_analyses/api_project_analyses_search) and [quality gate by analysis ID](https://api-docs.sonarsource.com/content/cloud/v1/openapi/apiqualitygates/api_qualitygates_project_status). Do not use a project's latest green status as evidence for an unrelated patch. The existing GitHub OIDC job remains separate and unchanged.
