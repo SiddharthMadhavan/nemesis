@@ -13,7 +13,7 @@ const reds = ['boundaries', 'money'] as const;
 const blues = ['comparisons', 'rounding'] as const;
 type Red = typeof reds[number];
 type Blue = typeof blues[number];
-type Trial = { red: Red; blue: Blue; index: number; reproduced: boolean; improved: boolean };
+export type Trial = { red: Red; blue: Blue; index: number; reproduced: boolean; improved: boolean };
 type Pending = Pick<Trial, 'red' | 'blue' | 'index'> & { root: string; revision: string };
 type State = { binding: string; deadline: number; files: Snapshot; checks: boolean[]; history: Trial[];
   pending?: Pending; next: number; stopped?: string };
@@ -29,12 +29,12 @@ function select<T extends string>(choices: readonly T[], trials: Trial[], role: 
   return choices.reduce((best, arm) => priority(arm) > priority(best) ? arm : best);
 }
 
-export function choose(checks: boolean[], history: Trial[], offlineSources?: Snapshot) {
+export function choose(checks: boolean[], history: Trial[], offlineSources?: Snapshot, local = history) {
   const groups = { boundaries: [0,1,2,3,4,5,6,7,12,13,14,15], money: [8,9,10,11] };
   const available = reds.filter(arm => groups[arm].some(i => !checks[i]));
   if (!available.length) return null;
   const red = select(available, history, 'red');
-  const attempts = (i: number) => history.filter(t => t.index === i).length;
+  const attempts = (i: number) => local.filter(t => t.index === i).length;
   const index = groups[red].filter(i => !checks[i]).sort((a,b) => attempts(a) - attempts(b))[0];
   const same = history.filter(t => t.red === red);
   const ranked = red === 'money' ? [...blues].reverse() : blues;
@@ -49,8 +49,8 @@ export function gain(before: boolean[], after: boolean[], index: number) {
     before.every((passed, i) => !passed || after[i]);
 }
 
-export function demoProbe(index: number) {
-  const { request, fields, status } = examples[index];
+export function demoProbe(index: number, cases = examples) {
+  const { request, fields, status } = cases[index];
   return `import {test,expect} from 'vitest';
 import {buildApp} from '../src/app.js';
 test('checkout contract',async () => {
@@ -64,10 +64,10 @@ test('checkout contract',async () => {
 }
 
 // Offline rehearsal uses generic single-token mutations, not a reference implementation.
-export function mutation(files: Snapshot, strategy: Blue, index: number, attempt: number) {
+export function mutation(files: Snapshot, strategy: Blue, index: number, attempt: number, cases = examples) {
   const candidates: {path: string; source: string}[] = [];
-  const { stock, qty, refund } = examples[index].request.payload;
-  const focus = stock === qty ? 'inventory' : refund ? 'orders' : 'pricing';
+  const { refund } = cases[index].request.payload;
+  const focus = index < 4 ? 'inventory' : refund ? 'orders' : 'pricing';
   const paths = Object.keys(files).sort((a,b) => Number(b.includes(focus)) - Number(a.includes(focus)));
   for (const path of paths) {
     const text = files[path];
@@ -81,13 +81,14 @@ export function mutation(files: Snapshot, strategy: Blue, index: number, attempt
   return candidates[attempt % candidates.length];
 }
 
-function workers(plan: Pending, state: State, live: boolean) {
+export function workers(plan: Pick<Trial, 'index' | 'red' | 'blue'>, state: Pick<State, 'history'>, live: boolean,
+  cases = examples, requirementsText = rules) {
   const attempts = [{ durationMs: 0, exit: 0, error: null }];
-  const red = { async discoverProject() { return { attempts, output: { probe: demoProbe(plan.index) } }; } };
+  const red = { async discoverProject() { return { attempts, output: { probe: demoProbe(plan.index, cases) } }; } };
   const previous = state.history.filter(row => row.reproduced && row.blue === plan.blue && row.index === plan.index).length;
   const sonarReview = async (): Promise<never> => { throw Error('Public demo has no Cloud gate'); };
   const blue = { sonarReview, async repairProject(files: Snapshot) {
-    const edit = mutation(files, plan.blue, plan.index, previous);
+    const edit = mutation(files, plan.blue, plan.index, previous, cases);
     return { attempts, output: edit ? { edits: [edit] } : null };
   } };
   if (!live) return { red, blue };
@@ -96,9 +97,9 @@ function workers(plan: Pending, state: State, live: boolean) {
   const repair = new Tirion({ profile: env.NEMESIS_BLUE_PROFILE, model: env.NEMESIS_BLUE_MODEL });
   return {
     red: { discoverProject: (sources: Snapshot, tests: Snapshot, requirements: string) =>
-      discovery.discoverProject(sources, tests, `${requirements} Focus on ${plan.red}. Investigate ${JSON.stringify(examples[plan.index].request)}.`) },
+      discovery.discoverProject(sources, tests, `${requirements} Focus on ${plan.red}. Test this exact request: ${JSON.stringify(cases[plan.index].request)}.`) },
     blue: { sonarReview, repairProject: (sources: Snapshot, probe: string) =>
-      repair.repairProject(sources, `// Strategy: inspect ${plan.blue}. ${rules}\n${probe}`, null) },
+      repair.repairProject(sources, `// Strategy: inspect ${plan.blue}. ${requirementsText}\n${probe}`, null) },
   };
 }
 

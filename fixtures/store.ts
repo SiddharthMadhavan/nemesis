@@ -73,17 +73,17 @@ export const examples = [
   status, fields: status === 200 ? { stock: cancel ? stock : stock - qty, due } : {} as Record<string, number>,
 }));
 
-export async function publicChecks(image: string, sources: Snapshot, run = statelessChecks) {
-  const checks = await run(image, sources, { steps: examples });
+export async function publicChecks(image: string, sources: Snapshot, run = statelessChecks, cases = examples) {
+  const checks = await run(image, sources, { steps: cases });
   return { digest: digest(canonical(sources)), checks };
 }
 
-export function createStore(sources: Snapshot = store) {
+export function createStore(sources: Snapshot = store, suite = regression) {
   if (Object.keys(sources).sort().join('|') !== Object.keys(store).sort().join('|')) throw Error('Unexpected demo sources');
   const root = mkdtempSync(join(tmpdir(), 'nemesis-public-'));
   for (const name of ['src', 'tests']) mkdirSync(join(root, name));
   for (const [name, text] of Object.entries(sources)) writeFileSync(join(root, name), text);
-  writeFileSync(join(root, 'tests/cart.test.ts'), regression);
+  writeFileSync(join(root, 'tests/cart.test.ts'), suite);
   writeFileSync(join(root, 'package.json'), JSON.stringify({ type: 'module', dependencies: { fastify: '5', zod: '4', typescript: '5', vitest: '4' } }));
   git(['init', '-q', '--template='], root);
   git(['add', '.'], root);
