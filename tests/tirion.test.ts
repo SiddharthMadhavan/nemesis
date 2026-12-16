@@ -73,6 +73,60 @@ test('structured uses the same stdin-only invocation and validates both envelope
   }
 });
 
+const findings = { gate: 'ERROR' as const, issues: [{ rule: 'typescript:S123', path: 'src/cart.ts', line: 3 }] };
+const counts = { calls: 2, successes: 2, errors: 0, denials: 0 };
+function reviewResponse(extra = {}) {
+  return { exit: 0, error: null, stdout: JSON.stringify({ ...JSON.parse(response(findings).stdout),
+    tools: counts, model_steps: 3, ...extra }) };
+}
+
+test('only Blue advisory reads can use the two MCP routes; findings reach a tool-free patch request', async () => {
+  const sources = { 'src/cart.ts': 'export const total = 2' };
+  const edits = [{ path: 'src/cart.ts', source: 'export const total = 1' }];
+  const worker = new Tirion({}, async ({ sonar, args, prompt }) => {
+    assert.equal(args[args.indexOf('--prompt-permission-mode') + 1], 'fail-on-ask');
+    assert.ok(!args.some(a => /allow-network|auto-approve|mcp-config/.test(a)));
+    if (sonar) {
+      assert.ok(!args.includes('--deny-tool') && !prompt.includes('export const'));
+      assert.deepEqual(args.flatMap((v, i) => v === '--allow-tool' ? [args[i + 1]] : []), [
+        'mcp__sonarqube_ci__get_project_quality_gate_status', 'mcp__sonarqube_ci__search_sonar_issues_in_projects']);
+      return reviewResponse();
+    }
+    assert.equal(args[args.indexOf('--deny-tool') + 1], '*');
+    assert.ok(!args.includes('--allow-tool'));
+    assert.ok(prompt.includes('export const'));
+    return prompt.includes('typescript:S123') ? response({ edits }) : response({ probe: 'example' });
+  });
+  const red = await worker.discoverProject(sources, {}, 'expect one');
+  assert.equal(red.output?.probe, 'example');
+  const review = await worker.sonarReview('org_testbed', 7);
+  assert.deepEqual(review.output, findings);
+  const repair = await worker.repairProject(sources, red.output!.probe, review.output);
+  assert.deepEqual(repair.output, { edits });
+});
+
+test('MCP auth, permissions, missing tools and degraded analysis cannot produce trusted findings', async () => {
+  for (const error of ['auth', 'permission'] as const) {
+    const worker = new Tirion({}, async () => ({ exit: 1, error, stdout: 'private' }));
+    const result = await worker.sonarReview('org_testbed', 7);
+    assert.equal(result.output, null);
+    assert.deepEqual(result.attempts.map(a => a.error), [error]);
+    assert.ok(!JSON.stringify(result).includes('private'));
+  }
+  for (const extra of [{ model_steps: 1 }, { tools: undefined }, { tools: { ...counts, denials: 1 } },
+    { tools: { ...counts, successes: 1 } }, { mcp_degraded: [{ state: 'failed' }] },
+    { structured_output: { ...findings, gate: 'unavailable' } }, { structured_output: { ...findings, message: 'extra' } }]) {
+    const result = await new Tirion({}, async () => reviewResponse(extra)).sonarReview('org_testbed', 7);
+    assert.equal(result.output, null);
+    assert.equal(result.attempts.length, 1);
+  }
+  const unavailable = { gate: 'unavailable', issues: [] };
+  const worker = new Tirion({}, async () => reviewResponse({ structured_output: unavailable }));
+  assert.deepEqual((await worker.sonarReview('org_testbed', 7)).output, unavailable);
+  await assert.rejects(worker.sonarReview('project\nextra', 7));
+  await assert.rejects(worker.sonarReview('org_testbed', 0));
+});
+
 test('cancellation prevents dispatch and trumps late retryable receipts', async () => {
   const controller = new AbortController();
   let calls = 0;
