@@ -33,7 +33,7 @@ export type CandidatePatch = z.infer<typeof CandidatePatch>;
 
 export const Attempt = z.strictObject({
   exit: z.int().nullable(), durationMs: z.int().nonnegative(),
-  error: z.enum(['spawn', 'timeout', 'overflow', 'invalid-output', 'unreachable', 'cli', 'uncertain']).nullable(),
+  error: z.enum(['spawn', 'timeout', 'overflow', 'invalid-output', 'unreachable', 'cli', 'uncertain', 'auth', 'config', 'schema', 'permission']).nullable(),
 });
 export type Attempt = z.infer<typeof Attempt>;
 const attempts = z.array(Attempt).min(1).max(2);

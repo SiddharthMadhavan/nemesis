@@ -23,6 +23,19 @@ function environment() {
   return env;
 }
 
+function failure(stdout: string, stderr: string): Attempt['error'] {
+  let diagnostic = stderr;
+  try {
+    const info = z.object({ error: z.string().nullish(), exit_classification: z.string().nullish() }).parse(JSON.parse(stdout));
+    diagnostic += ` ${info.exit_classification} ${info.error}`;
+  } catch { /* CLI setup errors can precede the JSON envelope. */ }
+  if (/credential|sign[ -]?in|auth|login|api[ _-]?key|401/i.test(diagnostic)) return 'auth';
+  if (/permission|access denied|forbidden|sandbox|denied/i.test(diagnostic)) return 'permission';
+  if (/schema|structured.output/i.test(diagnostic)) return 'schema';
+  if (/config|setup|profile|provider|model|route/i.test(diagnostic)) return 'config';
+  return 'cli';
+}
+
 async function launch({ args, prompt }: Request): Promise<Execution> {
   const cwd = await mkdtemp(join(tmpdir(), 'nemesis-worker-'));
   try {
@@ -30,14 +43,14 @@ async function launch({ args, prompt }: Request): Promise<Execution> {
       const child = execFile('tirion', args, {
         cwd, env: environment(), shell: false, windowsHide: true, encoding: 'utf8',
         timeout: 100_000, killSignal: 'SIGKILL', maxBuffer: 256 * 1024,
-      }, (err, stdout) => {
+      }, (err, stdout, stderr) => {
         const exit = err ? typeof err.code === 'number' ? err.code : null : 0;
         let error: Attempt['error'] = null;
         if (err?.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') error = 'overflow';
         else if (err?.killed || exit === 143) error = 'timeout';
         else if (exit === 75) error = 'unreachable';
         else if (exit === null) error = 'spawn';
-        else if (exit !== 0) error = 'cli';
+        else if (exit !== 0) error = failure(stdout, stderr);
         // Never persist raw stderr, partial replies or provider diagnostics.
         resolve({ exit, stdout, error });
       });
