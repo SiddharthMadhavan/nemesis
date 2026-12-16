@@ -108,7 +108,7 @@ export async function runProjectShift(options: Options, services = { checkProjec
         return services.coordinate({ ...options.publishDraft, repo, project: projectKey, baseSha: project.revision,
           digest: candidate.digest, files: candidate.files, claim });
       });
-      return { repair, patch, local, cloud };
+      return { repair, patch, local, cloud, verified };
     }
     const first = round(1);
     const review = stage('advice', receipt(Findings).nullable(), () => {
@@ -158,6 +158,7 @@ export async function runProjectShift(options: Options, services = { checkProjec
     if (result.status !== 'succeeded') throw new Error('Incomplete project shift; resume using the same ID and evidence');
     return { id, revision: project.revision, ...decide(), ...(evaluation ? { evaluation: evaluation() } : {}),
       ...(demo ? { demo: { reproduced: !!reproduced(), patch: first.patch(), score: demo(),
+        observed: baseline(), verified: first.verified(), redAttempts: discovery().attempts, blueAttempts: first.repair()?.attempts ?? [],
         uncertain: [discovery(), first.repair()].some(r => r?.attempts.some(a => a.error === 'uncertain')) } } : {}),
       omega: result.counts };
   } finally {

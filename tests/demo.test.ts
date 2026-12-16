@@ -63,7 +63,7 @@ test('durable schedule resumes an interrupted trial and does not reset the six-h
       const patch = propose(project, blue.output!.edits);
       const score = { checks: initial.map((v,i) => v || i === 0), digest:digest(canonical({ ...store, ...patch.files })) };
       return { id:input.shiftId, revision:project.revision, candidate:patch.digest, cloud:null, disposition:'human-review',
-        demo:{ reproduced:true, uncertain:false, patch, score }, omega:{ total:1, failed:0, replayed:0, succeeded:1, journaled:1 } };
+        demo:{ observed:null, verified:null, redAttempts:[], blueAttempts:[], reproduced:true, uncertain:false, patch, score }, omega:{ total:1, failed:0, replayed:0, succeeded:1, journaled:1 } };
     },
   };
   await assert.rejects(runDemo(options, api), /interrupted/);
@@ -88,7 +88,7 @@ test('durable schedule resumes an interrupted trial and does not reset the six-h
   const shift = await runDemo({ ...options, id:'auto', once:false }, { ...api, async runProjectShift(input) {
     assert.equal(input.shiftId, `auto-${trials++}`);
     return { id:input.shiftId, revision:project.revision, candidate:null, cloud:null, disposition:'human-review',
-      demo:{ reproduced:false, uncertain:false, patch:null, score:null }, omega:{ total:1, failed:0, replayed:0, succeeded:1, journaled:1 } };
+      demo:{ observed:null, verified:null, redAttempts:[], blueAttempts:[], reproduced:false, uncertain:false, patch:null, score:null }, omega:{ total:1, failed:0, replayed:0, succeeded:1, journaled:1 } };
   } });
   assert.equal(shift.status, 'budget');
   assert.equal(now - start, shiftMs);
@@ -104,7 +104,7 @@ test('durable schedule resumes an interrupted trial and does not reset the six-h
       assert.deepEqual(repair.output?.edits, [mutation(store, 'comparisons', 0, 0)]);
     }
     return { id:input.shiftId, revision:project.revision, candidate:null, cloud:null, disposition:'human-review',
-      demo:{ reproduced:false, uncertain:repeated, patch:null, score:null }, omega:{ total:1, failed:0, replayed:0, succeeded:1, journaled:1 } };
+      demo:{ observed:null, verified:null, redAttempts:[], blueAttempts:[], reproduced:false, uncertain:repeated, patch:null, score:null }, omega:{ total:1, failed:0, replayed:0, succeeded:1, journaled:1 } };
   } });
   assert.equal(retry.status, 'human-review');
 });

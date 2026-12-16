@@ -31,6 +31,7 @@ test('unit: mocked headless worker is tool-free, isolates input and bounds retri
   const result = await worker.discover('untrusted-source');
   assert.equal(result.output?.input, 101);
   assert.deepEqual(result.attempts.map(a => a.exit), [75, 0]);
+  assert.deepEqual(result.attempts.map(a => a.modelSteps), [undefined, 1]);
   const offline = new Tirion({}, async () => ({ exit: 75, stdout: '', error: 'unreachable' }));
   assert.equal((await offline.discover('x')).attempts.length, 2);
 });

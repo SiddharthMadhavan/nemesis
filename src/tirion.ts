@@ -138,7 +138,13 @@ export class Tirion {
         }
         catch { error = 'invalid-output'; }
       }
-      attempts.push({ exit: result.exit, durationMs: Math.round(performance.now() - start), error });
+      let modelSteps: number | undefined;
+      try {
+        const usage = z.object({ schema_version:z.literal(1), model_steps:z.int().nonnegative() }).parse(JSON.parse(result.stdout));
+        modelSteps = usage.model_steps;
+      } catch { /* Startup failures and lost replies have unknown usage, not zero. */ }
+      attempts.push({ exit: result.exit, durationMs: Math.round(performance.now() - start), error,
+        ...(modelSteps !== undefined && { modelSteps }) });
       // The CLI documents 75 as safe to retry. Never retry a timeout or an ambiguous failure.
       if (error !== 'unreachable' || result.exit !== 75) break;
     }
