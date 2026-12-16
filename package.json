@@ -4,6 +4,8 @@
   "type": "module",
   "scripts": {
     "start": "tsx quickstart.ts",
+    "smoke": "tsx scripts/shift.ts --smoke",
+    "shift": "tsx scripts/shift.ts",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
     "validate": "omega validate --spec omega.agent.json --json",

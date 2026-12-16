@@ -2,7 +2,7 @@
   "version": 1,
   "availableSecrets": [],
   "receipts": {
-    "workflowRun": false,
+    "workflowRun": "durable-task:062dd98c56ad9ee7a0c1588292fba49a8cad40c7177e49cb58069df219ce005e:phase-1",
     "evalResult": false,
     "simulationResult": false,
     "release": false
