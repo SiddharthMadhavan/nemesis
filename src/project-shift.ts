@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { coordinate } from './analysis.js';
 import { Attempt, Digest, Gate, Id } from './contracts.js';
 import { checkProject } from './docker.js';
+import { canonical, type Snapshot, type Score } from './evaluation.ts';
 import { inspectProject, patchedSources, propose, publicText } from './project.js';
 import { digest } from './target.js';
 import { Edits, Findings, Probe, type Tirion } from './tirion.js';
@@ -22,6 +23,8 @@ const receipt = <T>(schema: z.ZodType<T>) => z.strictObject({
   attempts: z.array(Attempt).min(1).max(2), output: schema.nullable(),
 }).refine(r => !r.output || (r.attempts.at(-1)?.exit === 0 && r.attempts.at(-1)?.error === null));
 const uncertain = { attempts: [{ exit: null, durationMs: 0, error: 'uncertain' }], output: null };
+const aggregate = z.strictObject({ digest: Digest, total: z.int().min(15).max(20), passed: z.int().min(0) })
+  .refine(value => value.passed <= value.total);
 const verdict = z.strictObject({ disposition: z.enum(['accepted', 'human-review', 'rejected']),
   candidate: Digest.nullable(), cloud: analysis.nullable() });
 
@@ -29,6 +32,7 @@ type Options = {
   shiftId: string; directory: string; authorizedTarget: string; revision: string; requirements: string; image: string;
   red: Pick<Tirion, 'discoverProject'>; blue: Pick<Tirion, 'repairProject' | 'sonarReview'>;
   publishDraft?: { githubToken: string; sonarToken?: string };
+  evaluate?: (files: Snapshot) => Promise<Score>;
 };
 
 /** Separate evidence and task namespace: score experiments never change format or permissions. */
@@ -38,7 +42,7 @@ export async function runProjectShift(options: Options, services = { checkProjec
   if (project.revision !== options.revision) throw new Error('Unapproved baseline');
   const requirements = publicText(options.requirements);
   const identity = digest(JSON.stringify([project.root, project.fingerprint, requirements, options.image,
-    options.publishDraft ? [repo, projectKey] : null]));
+    options.publishDraft ? [repo, projectKey] : null, ...(options.evaluate ? ['operator-v1'] : [])]));
   mkdirSync(options.directory, { recursive: true, mode: 0o700 });
   const db = new DatabaseSync(join(options.directory, 'projects.sqlite'));
   let journal: SqliteOmegaDurableTaskJournalStore | undefined;
@@ -115,20 +119,32 @@ export async function runProjectShift(options: Options, services = { checkProjec
       const findings = review()?.output;
       return findings?.gate === 'ERROR' && findings.issues.length ? { findings, files: first.patch()!.files } : null;
     });
+    const evaluation = options.evaluate && stage('evaluate', aggregate.nullable(), async () => {
+      const current = second.patch() ? second : first;
+      const candidate = current.patch();
+      if (!candidate || !current.local() || !intact() || !claim(`operator:${id}`)) return null;
+      const sources = patchedSources(project, candidate);
+      try {
+        const score = aggregate.parse(await options.evaluate!(sources));
+        return score.digest === digest(canonical(sources)) ? score : null;
+      } catch { return null; }
+    });
     const decide = stage('decide', verdict, () => {
       const current = second.patch() ? second : first;
       const cloud = current.cloud();
       const candidate = current.patch()?.digest ?? null;
       const matches = cloud?.gate === 'passed' && cloud.revision && cloud.runId && cloud.pullRequest && cloud.analysisDate;
-      const disposition = matches && candidate && current.local() && intact() ? 'accepted' :
+      const score = evaluation?.();
+      const independent = !evaluation || (score && score.passed === score.total);
+      const disposition = matches && candidate && independent && current.local() && intact() ? 'accepted' :
         cloud?.gate === 'failed' ? 'rejected' : 'human-review';
       return { disposition, candidate, cloud };
     });
     journal = await SqliteOmegaDurableTaskJournalStore.open(join(options.directory, 'project-omega.sqlite'));
     const result = await runOmegaDurableTaskEpoch({ journal, steps, taskId: digest(`project:${id}`),
-      epochId: 'project-v1', claimLeaseMs: 300_000 });
+      epochId: options.evaluate ? 'project-operator-v1' : 'project-v1', claimLeaseMs: 300_000 });
     if (result.status !== 'succeeded') throw new Error('Incomplete project shift; resume using the same ID and evidence');
-    return { id, revision: project.revision, ...decide(), omega: result.counts };
+    return { id, revision: project.revision, ...decide(), ...(evaluation ? { evaluation: evaluation() } : {}), omega: result.counts };
   } finally {
     journal?.close();
     db.close();

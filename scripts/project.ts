@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { evaluate } from '../src/evaluation.js';
 import { runProjectShift } from '../src/project-shift.js';
 import { Tirion } from '../src/tirion.js';
 
@@ -12,7 +14,12 @@ async function main() {
   const env = process.env;
   const githubToken = env.GITHUB_TOKEN;
   if (publish && !githubToken) throw new Error('Missing draft credential');
+  if (env.NEMESIS_EVALUATOR !== undefined && env.NEMESIS_EVALUATOR !== 'operator') throw new Error('Invalid evaluator mode');
   const result = await runProjectShift({
+    evaluate: env.NEMESIS_EVALUATOR === 'operator' ? files => {
+      const key = readFileSync('C:\\ProgramData\\NemesisOperator\\exchange\\session.key');
+      return evaluate(key, files).finally(() => key.fill(0));
+    } : undefined,
     shiftId, authorizedTarget, revision, image, requirements,
     directory: fileURLToPath(new URL('../.nemesis/', import.meta.url)),
     red: new Tirion({ profile: env.NEMESIS_RED_PROFILE, model: env.NEMESIS_RED_MODEL }),

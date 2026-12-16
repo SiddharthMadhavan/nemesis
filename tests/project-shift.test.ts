@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test, { type TestContext } from 'node:test';
 import type { coordinate } from '../src/analysis.js';
+import { canonical } from '../src/evaluation.js';
+import { digest } from '../src/target.js';
 import type { checkProject } from '../src/docker.js';
 import { git } from '../src/git.js';
 import { runProjectShift } from '../src/project-shift.js';
@@ -81,6 +83,40 @@ test('real Omega project replay: two mocked candidates, advisory feedback and in
   } finally { db.close(); }
   await assert.rejects(runProjectShift({ ...options, requirements: 'changed' }, services), /binding/);
   await assert.rejects(runProjectShift({ ...options, revision: '0'.repeat(40) }, services), /baseline/);
+});
+
+test('operator evaluation is checkpointed once and cannot be removed on replay', async t => {
+  const { options, services } = setup(t);
+  let calls = 0;
+  const bound = { ...options, evaluate: async (files: Record<string, string>) => {
+    calls++;
+    assert.deepEqual(Object.values(files), ['replacement 2', 'replacement 2']);
+    return { digest: digest(canonical(files)), total: 16, passed: 16 };
+  } };
+  const verified = await runProjectShift(bound, services);
+  assert.equal(verified.disposition, 'accepted');
+  assert.equal(verified.evaluation?.passed, 16);
+  const replay = await runProjectShift(bound, services);
+  assert.deepEqual(replay.evaluation, verified.evaluation);
+  assert.equal(replay.omega.replayed, verified.omega.total);
+  assert.equal(calls, 1);
+  await assert.rejects(runProjectShift(options, services), /binding/);
+});
+
+test('a green cloud result cannot override incomplete, unrelated or unavailable operator evidence', async t => {
+  for (const mode of ['partial', 'stale', 'failed', 'diagnostic']) {
+    const { options, services } = setup(t);
+    options.evaluate = async files => {
+      if (mode === 'failed') throw Error('private diagnostic');
+      return { digest: mode === 'stale' ? '0'.repeat(64) : digest(canonical(files)), total: 16,
+        passed: mode === 'partial' ? 15 : 16, ...(mode === 'diagnostic' ? { detail: 'private diagnostic' } : {}) };
+    };
+    const result = await runProjectShift(options, services);
+    assert.equal(result.cloud?.gate, 'passed');
+    assert.equal(result.disposition, 'human-review');
+    assert.ok(!JSON.stringify(result).includes('private diagnostic'));
+    assert.equal(result.evaluation?.passed ?? null, mode === 'partial' ? 15 : null);
+  }
 });
 
 test('no publication or repair after inconsistent reproduction', async t => {

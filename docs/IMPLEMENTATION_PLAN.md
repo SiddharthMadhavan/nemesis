@@ -6,7 +6,7 @@ Preserve QuickJS, the score contracts and Phase 1 journal. Add a separate typed 
 
 Publish only explicitly authorized draft PRs against the reviewed testbed main revision. Bind the independent REST decision to patch, head, Actions run and PR analysis. Per the [December 16 maintainer clarification](https://github.com/tirioncode/tirion/discussions/4), a dedicated read-only User MCP server can advise Blue on Free; it is not a gate or a dependency of Phase 1. Do not use Vortex. Bound feedback to one follow-up. No scheduling, adaptive optimization, UI or merge automation.
 
-Outstanding proof requires an [independently authored public baseline](TESTBED_SPEC.md), an operator-approved Linux image, authenticated MCP calls and actual PR-specific Cloud evidence. See [handover](HANDOVER.md) and [recovery](EXECUTION_LIFECYCLE.md). The historical Phase 1 plan below is not current publication policy.
+The [dedicated Windows operator](OPERATOR.md) stages an independently authored public baseline only after the reference and baseline both pass public tests and each private scenario passes a four-way differential check. An opt-in final Omega activity authenticates the complete candidate and records only a digest and aggregate, never training feedback. Real synthetic Docker checks passed. Outstanding proof requires verified Windows account separation, an [independently authored public baseline](TESTBED_SPEC.md), unattended MCP calls and actual PR-specific Cloud evidence. See [handover](HANDOVER.md) and [recovery](EXECUTION_LIFECYCLE.md). The historical Phase 1 plan below is not current publication policy.
 
 ## Phase 1 implementation plan
 

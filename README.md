@@ -14,6 +14,12 @@ npm.cmd run project -- --authorize-source $absoluteCheckout $approvedSha $shiftI
 
 The last command transmits reviewed public source, tests and the requirement to Tirion models. Use nonsecret inputs only. It does not publish by default. No Docker means no executable project proof and no host fallback. Only after authorizing external writes to `SiddharthMadhavan/nemesis-testbed`, append `--publish-draft` **on the first invocation** with a repository-scoped `GITHUB_TOKEN` injected by the operator. This can create up to two unmerged drafts targeting `main`. Use `SONAR_TOKEN` for independent REST reads when needed; `SONARQUBE_TOKEN` is separate Blue MCP authentication. Never put tokens in arguments. Exit 0 means accepted evidence, 2 human review, 1 rejection or execution error. Reuse the same inputs, shift ID and local databases on restart.
 
+### Independent evaluation
+
+See the [Windows operator runbook](docs/OPERATOR.md) before creating any private data. The dedicated local operator runs a reviewed copy of the evaluator outside both checkouts. The controller opts into independent scoring by setting `$env:NEMESIS_EVALUATOR = 'operator'` before starting the shift. This mode cannot be removed on restart. It requires a signed aggregate for the complete final source snapshot as well as the existing public checks and revision-specific Cloud gate. Lower scores or missing evidence cannot pass. The evaluator never sends private cases or expected results to the repair workers.
+
+For a live worker-boundary check, build the public dependency image and run `node --import tsx scripts/check-isolation.ts <image-ID>`; [recorded checks](docs/TARGET_ADAPTER.md) distinguish real Docker evidence from synthetic HTTP service tests. No private benchmark is included in this repository.
+
 ## Phase 1: one bounded shift
 
 Start with [the implementation plan](docs/IMPLEMENTATION_PLAN.md), [live runbook and limitations](docs/BENCHMARKING.md), and [tool/authentication notes](docs/TOOL_INTEGRATION.md). The new entry point is `npm run smoke -- demo-01`, **not** `npm start`. It calls real models through headless Tirion and can incur provider charges. No Vortex, auto-merge or target writes. A local pass with no matching SonarQube Cloud result is `human-review`, not acceptance.

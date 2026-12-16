@@ -50,7 +50,9 @@ test('unit: invalid mocked discovery cannot dispatch repair or create a defect',
 test('unit: process death during mocked Blue dispatch fences retry, even after lease expiry', async t => {
   const { options, calls } = setup(t);
   const crash = spawnSync(process.execPath, ['--import', 'tsx', 'tests/interruption.ts', options.authorizedTarget,
-    options.directory], { encoding: 'utf8', timeout: 30_000 });
+    options.directory], { encoding: 'utf8', timeout: 90_000 });
+  // Include cold TS/Omega startup under parallel coverage. Never treat a timeout as the intended crash.
+  assert.ifError(crash.error);
   assert.equal(crash.status, 42, crash.stderr);
   await assert.rejects(runShift(options), /incomplete: repair/);
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 300_000 });
