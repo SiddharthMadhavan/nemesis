@@ -8,6 +8,7 @@
     "shift": "tsx scripts/shift.ts",
     "project": "tsx scripts/project.ts",
     "build": "vite build dashboard",
+    "validate:commerce": "tsx scripts/validate-commerce.ts",
     "dashboard": "npm run build && tsx scripts/dashboard.ts",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test --test-concurrency=2 tests/*.test.ts",

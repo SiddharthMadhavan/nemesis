@@ -8,6 +8,7 @@ import { Id } from './contracts.js';
 import { inspectProject, patchedSources } from './project.js';
 import { runProjectShift } from './project-shift.js';
 import { Tirion } from './tirion.js';
+import type { PublicCase } from '../fixtures/store.js';
 import type { MeterFactory } from './endurance.js';
 
 const reds = ['boundaries', 'money'] as const;
@@ -50,7 +51,7 @@ export function gain(before: boolean[], after: boolean[], index: number) {
     before.every((passed, i) => !passed || after[i]);
 }
 
-export function demoProbe(index: number, cases = examples) {
+export function demoProbe(index: number, cases:PublicCase[] = examples) {
   const { request, fields, status } = cases[index];
   return `import {test,expect} from 'vitest';
 import {buildApp} from '../src/app.js';
@@ -59,13 +60,14 @@ test('checkout contract',async () => {
   try {
     const response = await app.inject(${JSON.stringify(request)});
     expect(response.statusCode).toBe(${status});
-    expect(response.json()).toMatchObject(${JSON.stringify(fields)});
+    ${typeof request.payload.coupon === 'boolean' ? `expect(response.json()).toMatchObject(${JSON.stringify(fields)});` :
+      `for (const [key,value] of Object.entries(${JSON.stringify(fields)})) expect(response.json()[key]).toBe(value);`}
   } finally { await app.close(); }
 });`;
 }
 
 // Offline rehearsal uses generic single-token mutations, not a reference implementation.
-export function mutation(files: Snapshot, strategy: Blue, index: number, attempt: number, cases = examples) {
+export function mutation(files: Snapshot, strategy: Blue, index: number, attempt: number, cases:PublicCase[] = examples) {
   const candidates: {path: string; source: string}[] = [];
   const { refund } = cases[index].request.payload;
   const focus = index < 4 ? 'inventory' : refund ? 'orders' : 'pricing';
@@ -83,7 +85,7 @@ export function mutation(files: Snapshot, strategy: Blue, index: number, attempt
 }
 
 export function workers(plan: Pick<Trial, 'index' | 'red' | 'blue'>, state: Pick<State, 'history'>, live: boolean,
-  cases = examples, requirementsText = rules, meter?:MeterFactory) {
+  cases:PublicCase[] = examples, requirementsText = rules, meter?:MeterFactory) {
   const attempts = [{ durationMs: 0, exit: 0, error: null }];
   const red = { async discoverProject() { return { attempts, output: { probe: demoProbe(plan.index, cases) } }; } };
   const previous = state.history.filter(row => row.reproduced && row.blue === plan.blue && row.index === plan.index).length;

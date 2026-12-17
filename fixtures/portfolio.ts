@@ -1,8 +1,8 @@
-import { examples, regression, rules, store } from './store.js';
+import { examples, regression, rules, store, type PublicCase } from './store.js';
 import { canonical, type Snapshot } from '../src/evaluation.js';
 import { digest } from '../src/target.js';
 
-export type Scenario = { name: string; sources: Snapshot; cases: typeof examples; suite: string; requirements: string };
+export type Scenario = { name: string; sources: Snapshot; cases: PublicCase[]; suite: string; requirements: string };
 
 // Public policies. Every case contains its initial stock and exercises a fresh checkout.
 function policy(name: string, reserve: number, threshold: number, divisor: number, cap: number): Scenario {
