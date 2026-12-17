@@ -1,6 +1,20 @@
-# Nemesis handover — 2026-12-16 UTC
+# Nemesis handover — 2026-12-17 UTC
 
-**Current scope: public hackathon MVP on local `phase-2-targets`, not Phase 2 acceptance.** Start at the [three-step quickstart](../README.md#hackathon-mvp-public-checkout-demo). The user selected the public synthetic option. Do not provision or repurpose `NemesisEvaluator`, inspect private material, promote the baseline, or merge. No Phase 2 publication, frontend, Vortex or new infrastructure.
+## Portfolio and live rehearsal — current status
+
+Start with the [portfolio launcher](../README.md#six-hour-hackathon-portfolio) and [limits, recovery and telemetry](PORTFOLIO.md). Local `phase-2-targets`: `43b1d01` adds four paired public scenarios and fixed/adaptive selection, `d0b0b31` journals portfolio progress and exports telemetry, `1e66dbe` adds guarded `-Portfolio` execution. All four baselines passed Docker regression tests and scored 10/16. Strict TypeScript and all 67 Nemesis tests passed, none skipped. Tests exercise cross-scenario learning, replay, budget and review stops. The full six-hour live shift was **not** run.
+
+The real `paired-live-01` rehearsal ran through `.\scripts\mvp.ps1 -Id paired-live-01 -Portfolio -Tirion` with Docker isolation and four reported model steps. Operator and remote-context refusal checks passed. Local dashboard: `.nemesis/portfolio/dashboard-paired-live-01.json` (ignored). Total 208,566 ms. Each arm started from the same checkout and reproduced its defect twice. Adaptive improved 10→12 and fixed 10→16. Both earned one verified patch, with no observed false positives or regressions. Both picked the same initial strategy: this one pair does not establish superiority or measure learned performance across scenarios.
+
+The separate public [testbed draft #1](https://github.com/SiddharthMadhavan/nemesis-testbed/pull/1) is open, unmerged, with auto-merge off. Its head `4fcf97352c6df258642af896b85342f31f9dd080` on `nemesis/public-rehearsal-6a3b132a` is based on `edf702a474adabb3b7d35c850a118be55a693891`. Exactly four source blobs and the protected regression matched the fixed trial. Docker typecheck, Vitest and 16/16 checks passed again on source digest `6a3b132af242c1bd59d1982d061e8320bfefb0e529d8c96f29af091a9600eac0`. No workflow or main changes. The manager did not publish; this was a separately authorized one-off draft.
+
+**Analyzed, not accepted.** At 2026-12-17 00:08:13 UTC SonarQube Cloud recorded that exact head. Matching PR number, URL, branch, base, full revision, timestamp and gate on both sides of the independent REST status read; no analysis ID supplied. `ignoredConditions: false`. [PR quality gate](https://sonarcloud.io/dashboard?id=SiddharthMadhavan_nemesis-testbed&pullRequest=1): ERROR, new coverage 0.0% vs 80% required. Hosted MCP confirmed the gate and zero open/confirmed issues. The existing main workflow scans without running tests or importing coverage. The separate local testbed infrastructure `aa67125` is not in this draft. An operator must authorize CI changes to produce and import genuine LCOV and verify the new head before any acceptance. Do not merge for evidence or weaken the gate.
+
+For the actual shift, confirm provider quota and keep Docker and the machine awake. Use a fresh shift ID, not the rehearsal ID. The local portfolio can run independently of the failed gate. Do not start a six-hour run as part of a rehearsal. The following sections are historical.
+
+## Original MVP — 2026-12-16 UTC
+
+**Scope at this checkpoint: public hackathon MVP on local `phase-2-targets`, not Phase 2 acceptance.** Start at the [three-step quickstart](../README.md#hackathon-mvp-public-checkout-demo). The user selected the public synthetic option. Do not provision or repurpose `NemesisEvaluator`, inspect private material, promote the baseline, or merge. No Phase 2 publication, frontend, Vortex or new infrastructure.
 
 ## MVP checkpoint
 

@@ -1,5 +1,18 @@
 # Nemesis
 
+## Six-hour hackathon portfolio
+
+Use ordinary Windows PowerShell, Node 24.12+, Git for Windows, the existing sibling testbed and local Linux Docker Desktop. Use a **new ID** for a shift, not a rehearsal ID. The following commands authorize public model traffic and may incur charges; omit `-Tirion` for deterministic offline workers.
+
+```powershell
+# First checkout, one trial per policy
+.\scripts\mvp.ps1 -Id practice01 -Portfolio -Tirion
+# Autonomous portfolio; use this exact same command to resume
+.\scripts\mvp.ps1 -Id night01 -Portfolio -Tirion -Shift
+```
+
+`-Portfolio` selects the new manager. Keep the computer awake. It runs for **up to** six hours, stops when the catalogue is exhausted, and never loops over solved tasks to fill time. Read [the run contract and dashboard fields](docs/PORTFOLIO.md) and [rehearsal evidence](docs/HANDOVER.md) before starting. No automatic PRs or Cloud acceptance.
+
 ## Hackathon MVP: public checkout demo
 
 1. Start Docker Desktop in Linux mode. Use ordinary Windows PowerShell in this checkout, with Node 24.12+ and npm, Git for Windows and the sibling `..\nemesis-testbed` checkout containing `aa67125`. Use the default local engine, not an operator shell.
