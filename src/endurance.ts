@@ -1,3 +1,4 @@
+import { maximumAttempts } from './portfolio-limits.js';
 import { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 import type { Policy } from './strategy.js';
@@ -6,7 +7,7 @@ import type { Observation } from './telemetry.js';
 import type { Attempt } from './contracts.js';
 
 // Split the hard limit evenly; unused control allowance never subsidises adaptive work.
-export const attemptLimit = z.int().min(2).max(20_000).multipleOf(2);
+export const attemptLimit = z.int().min(2).max(maximumAttempts).multipleOf(2);
 export type Meter = { reserve:(ordinal:number) => void; report:(ordinal:number,attempt:Attempt) => void };
 export type MeterFactory = (role:'red'|'blue') => Meter;
 

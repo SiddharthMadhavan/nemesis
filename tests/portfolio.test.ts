@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test, { type TestContext } from 'node:test';
+import { commerce, contentId } from '../fixtures/commerce.js';
+import { parseRun } from '../dashboard/schema.js';
 import { scenarios } from '../fixtures/portfolio.js';
 import { canonical, shiftMs } from '../src/evaluation.js';
 import { runPortfolio } from '../src/portfolio.js';
@@ -66,6 +68,24 @@ test('Omega replays paired scenarios without new calls, budget reset, telemetry 
   assert.equal(readFileSync(file,'utf8'),json);
   assert.equal(calls.length,scenarios.length * 2);
   await assert.rejects(runPortfolio({ ...options, live:false },api),/binding/);
+});
+
+test('full commerce Omega journal reopens through scenario 128 without redispatching or crossing policy state', async t => {
+  const { options,api,calls,advance } = setup(t);
+  api.scenarios = commerce;
+  const run = await runPortfolio(options,api);
+  assert.equal(run.status,'exhausted');
+  assert.equal(run.results.length,256);
+  assert.equal(run.history.at(-1)?.trialId,'test-127-adaptive-0');
+  assert.equal(parseRun(run,options.id).history.length,256);
+  assert.equal(run.budget?.maximum,320);
+  advance();
+  await assert.rejects(runPortfolio({...options,maxAttempts:322},api),/binding/);
+  assert.deepEqual(await runPortfolio({...options,maxAttempts:320},api),run);
+  assert.equal(calls.length,256);
+  api.scenarios = [...commerce].reverse();
+  await assert.rejects(runPortfolio(options,api),/binding/);
+  assert.match(contentId,/^[0-9a-f]{64}$/);
 });
 
 test('rehearsal runs just one pair; a deadline or uncertain dispatch stops earlier', async t => {

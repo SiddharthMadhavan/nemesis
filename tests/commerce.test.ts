@@ -6,7 +6,7 @@ import { measureCatalogue, validateDefects, validateExpectations, validateSuites
 import { validateCase } from '../src/blackbox.js';
 import { canonical } from '../src/evaluation.js';
 import { publicText } from '../src/project.js';
-import { demoProbe } from '../src/demo.js';
+import { demoProbe, mutation } from '../src/demo.js';
 import { allocate } from '../src/teams.js';
 
 test('commerce catalogue has distinct contracts, requests, edits and reversible single-fault baselines', () => {
@@ -50,6 +50,14 @@ test('both arms can allocate two distinct held-out failures without the ordinary
     assert.equal(wave.blue,2);
     assert.equal(allocate(team,arm,[],true,true).red.length,1);
   }
+});
+
+test('offline operators rotate guard types and target settlement even without an explicit refund', () => {
+  const {cases} = calibration.scenario;
+  const files = { 'src/orders.ts':'Math.round(n / 2)', 'src/inventory.ts':'if (x < y) throw Error()' };
+  assert.equal(mutation(files,'comparisons',0,0,cases)?.source,'if (x !== y) throw Error()');
+  assert.equal(mutation(files,'comparisons',0,1,cases)?.source,'if (x <= y) throw Error()');
+  assert.equal(mutation(files,'rounding',12,0,cases)?.source,'Math.floor(n / 2)');
 });
 
 test('offline verifier rejects masked defects, incorrect independent expectations and broken suites',async () => {

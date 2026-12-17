@@ -31,7 +31,7 @@ Use ordinary Windows PowerShell, Node 24.12+, Git for Windows, the existing sibl
 .\scripts\mvp.ps1 -Id night01 -Portfolio -Tirion -Shift
 ```
 
-`-Portfolio` selects the new manager. Keep the computer awake. It runs for **up to** six hours, stops when the catalogue is exhausted, and never loops over solved tasks to fill time. Read [the run contract and dashboard fields](docs/PORTFOLIO.md) and [rehearsal evidence](docs/HANDOVER.md) before starting. No automatic PRs or Cloud acceptance.
+New `-Portfolio -Shift` runs select the [128-scenario commerce benchmark](docs/COMMERCE.md). The default attempt ceiling is 320 total; set an even `-MaxAttempts` explicitly for a different approved ceiling. Use `-Legacy` when resuming a four-policy shift. For a short **offline** two-by-two calibration use `-Portfolio -Teams -Calibration` without `-Shift` or `-Tirion` and a fresh ID. [Calibration and recovery](docs/PORTFOLIO.md#held-out-calibration). Keep the computer awake. It runs for **up to** six hours, stops when the catalogue is exhausted, and never loops over solved tasks to fill time. Read [the run contract and dashboard fields](docs/PORTFOLIO.md) and [rehearsal evidence](docs/HANDOVER.md) before starting. No automatic PRs or Cloud acceptance.
 
 ## Hackathon MVP: public checkout demo
 

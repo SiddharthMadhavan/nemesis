@@ -1,3 +1,4 @@
+import { armCapacity, commerceName, maximumAttempts, scenarioCapacity, trialCapacity, trialsPerPolicy } from '../src/portfolio-limits.js';
 import { z } from 'zod';
 import { teamRecord, type WorkerRecord } from '../src/team-telemetry.js';
 import { Attempt, Digest, Id } from '../src/contracts.js';
@@ -6,7 +7,13 @@ import type { Observation } from '../src/telemetry.js';
 const count = z.int().nonnegative();
 const checks = count.max(16);
 const policy = z.enum(['adaptive', 'fixed']);
-const scenario = z.enum(['checkout', 'wholesale', 'clearance', 'limited-stock']);
+const scenarioIndices = new Map<string,number>([
+  ['checkout',0], ['wholesale',1], ['clearance',2], ['limited-stock',3], ['calibration',0],
+]);
+for (let i=0;i<scenarioCapacity;i++) scenarioIndices.set(commerceName(i),i);
+const scenario = z.string().refine(name => scenarioIndices.has(name));
+const budget = z.object({ maximum:count.min(2).max(maximumAttempts).multipleOf(2),adaptive:count,fixed:count })
+  .refine(b => Math.max(b.adaptive,b.fixed) <= b.maximum/2);
 const plan = z.object({ red:z.enum(['boundaries', 'money']), blue:z.enum(['comparisons', 'rounding']), index:count.max(15) });
 const usage = z.object({ attempts:count, reportedSteps:count, unreported:count, durationMs:count, error:Attempt.shape.error });
 const identity = { scenario, policy, trialId:Id };
@@ -20,11 +27,11 @@ const observation = plan.extend({
 // Strip everything not explicitly projected, including comparison. Playback recomputes it from visible trials.
 const dashboard = z.object({
   version:z.literal(1), id:Id.max(40), mode:z.enum(['tirion','offline']), rehearsal:z.boolean(),
-  status:z.enum(['running','budget','rehearsed','exhausted','human-review']), cloud:z.literal('not-submitted'),
+  status:z.enum(['running','budget','attempt-budget','rehearsed','exhausted','human-review']), cloud:z.literal('not-submitted'),
   started:count.max(8e15), deadline:count.max(8e15), elapsedMs:count.max(1e12),
   active:z.object({ ...identity, plan }).optional(),
-  results:z.array(z.object({ scenario, policy, initial:checks, passed:checks, trials:count.max(10) })).max(8),
-  history:z.array(observation).max(80), team:teamRecord.optional(),
+  results:z.array(z.object({ scenario, policy, initial:checks, passed:checks, trials:count.max(trialsPerPolicy) })).max(armCapacity),
+  history:z.array(observation).max(trialCapacity), team:teamRecord.optional(), budget:budget.optional(),
 });
 export type Run = z.infer<typeof dashboard>;
 export type Row = Run['history'][number];
@@ -57,8 +64,9 @@ function validTeam(run:Run) {
   const { workers, limits } = run.team;
   const ids = new Set<string>();
   const winners = new Set<string>();
+  const rows = new Map(run.history.map(t => [t.trialId,t]));
   for (const w of workers) {
-    const row = run.history.find(t => t.trialId === w.trialId);
+    const row = rows.get(w.trialId);
     if (!row && w.trialId !== run.active?.trialId) return false;
     const slot = Number(w.id.at(-1));
     if (ids.has(w.id) || slot >= limits[w.role] || w.id !== `${w.trialId}-${w.role[0]}${slot}`) return false;
@@ -75,10 +83,13 @@ function validTeam(run:Run) {
 function consistent(run:Run) {
   if (run.deadline - run.started !== 21_600_000 || Boolean(run.active) !== (run.status === 'running')) return false;
   const arms = new Map(run.results.map(arm => [`${arm.scenario}:${arm.policy}`, { ...arm, score:arm.initial, n:0 }]));
-  if (arms.size !== run.results.length) return false;
+  if (arms.size !== run.results.length || (run.status === 'attempt-budget' && !run.budget)) return false;
+  const families = new Set(run.results.map(r => r.scenario.startsWith('commerce-') ? 'commerce' :
+    r.scenario === 'calibration' ? 'calibration' : 'legacy'));
+  if (families.size > 1) return false;
   function matchesTrial(t:Pick<Row,'trialId' | 'scenario' | 'policy'>) {
     const arm = arms.get(`${t.scenario}:${t.policy}`);
-    return arm && arm.n < 10 && t.trialId === `${run.id}-${scenario.options.indexOf(t.scenario)}-${t.policy}-${arm.n}`;
+    return arm && arm.n < trialsPerPolicy && t.trialId === `${run.id}-${scenarioIndices.get(t.scenario)}-${t.policy}-${arm.n}`;
   }
   let time = run.started;
   for (const row of run.history) {

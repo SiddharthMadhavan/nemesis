@@ -69,16 +69,24 @@ test('checkout contract',async () => {
 // Offline rehearsal uses generic single-token mutations, not a reference implementation.
 export function mutation(files: Snapshot, strategy: Blue, index: number, attempt: number, cases:PublicCase[] = examples) {
   const candidates: {path: string; source: string}[] = [];
-  const { refund } = cases[index].request.payload;
-  const focus = index < 4 ? 'inventory' : refund ? 'orders' : 'pricing';
+  const { request,status } = cases[index];
+  const commerce = typeof request.payload.coupon === 'number';
+  const settlement = commerce ? index >= 12 : !!request.payload.refund;
+  const focus = index < 4 ? 'inventory' : settlement ? 'orders' : 'pricing';
   const paths = Object.keys(files).sort((a,b) => Number(b.includes(focus)) - Number(a.includes(focus)));
   for (const path of paths) {
     const text = files[path];
-    const pattern = strategy === 'comparisons' ? / (?:<=|>=|<|>) /g : /Math\.(?:floor|ceil)\(/g;
+    const rounding = commerce ? /Math\.(?:floor|ceil|round)\(/g : /Math\.(?:floor|ceil)\(/g;
+    const pattern = strategy === 'comparisons' ? / (?:<=|>=|<|>) /g : rounding;
     for (const match of text.matchAll(pattern)) {
       const op = match[0];
-      const replacement = strategy === 'rounding' ? 'Math.round(' : op.includes('=') ? op.replace('=', '') : op.trimEnd() + '= ';
-      candidates.push({ path, source: text.slice(0, match.index) + replacement + text.slice(match.index + op.length) });
+      const toggle = op.includes('=') ? op.replace('=', '') : op.trimEnd() + '= ';
+      // On rejected requests also try strict validation instead of a one-sided guard.
+      const comparisons = commerce && status >= 400 ? [' !== ',toggle] : [toggle];
+      const replacements = strategy === 'comparisons' ? comparisons : [op === 'Math.round(' ? 'Math.floor(' : 'Math.round('];
+      for (const replacement of replacements) {
+        candidates.push({ path, source: text.slice(0, match.index) + replacement + text.slice(match.index + op.length) });
+      }
     }
   }
   return candidates[attempt % candidates.length];

@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { runOmegaDurableTaskEpoch, SqliteOmegaDurableTaskJournalStore } from '@future-agi/omega-core';
+import { calibration, commerce } from '../fixtures/commerce.js';
 import { scenarioId, scenarios, type Scenario } from '../fixtures/portfolio.js';
 import { createStore, publicChecks } from '../fixtures/store.js';
 import { attemptLimit, Endurance } from './endurance.js';
@@ -16,8 +17,8 @@ import { metrics, publishDashboard, summarize, type Observation } from './teleme
 import { allocate, teamWave } from './teams.js';
 import { teamLimits, type Limits, type TeamRecord, type WorkerRecord } from './team-telemetry.js';
 
-type Options = { directory:string; id:string; image:string; live:boolean; rehearsal:boolean; team?:Partial<Limits>; maxAttempts?:number; calibration?:boolean };
-const runtime = { now:Date.now, createStore, inspectProject, runProjectShift, publicChecks, scenarios };
+type Options = { directory:string; id:string; image:string; live:boolean; rehearsal:boolean; team?:Partial<Limits>; maxAttempts?:number; calibration?:boolean; legacy?:boolean };
+const runtime = { now:Date.now, createStore, inspectProject, runProjectShift, publicChecks, scenarios:commerce };
 type Runtime = typeof runtime;
 type Arm = { policy:Policy; files:Snapshot; checks:boolean[]; local:Observation[] };
 const count = (checks:boolean[]) => checks.filter(Boolean).length;
@@ -67,13 +68,19 @@ export async function runPortfolio(options:Options, api:Runtime = runtime) {
   const { directory, image, live, rehearsal } = options;
   const id = Id.max(40).parse(options.id);
   if (!/^sha256:[0-9a-f]{64}$/.test(image)) throw Error('Expected immutable image ID');
-  const catalogue = api.scenarios.map(scenarioId);
+  const selected = options.calibration ? [calibration.scenario] :
+    api === runtime && (options.legacy || rehearsal) ? scenarios : api.scenarios;
+  const catalogue = selected.map(scenarioId);
   const routes = live ? ['RED_PROFILE','RED_MODEL','BLUE_PROFILE','BLUE_MODEL'].map(k => process.env[`NEMESIS_${k}`]) : [];
   const team:TeamRecord | undefined = options.team === undefined ? undefined : { limits:teamLimits.parse(options.team), workers:[] };
-  const maximum = attemptLimit.parse(options.maxAttempts ?? 320);
-  if (options.calibration && (!team || !rehearsal)) throw Error('Calibration requires team rehearsal');
+  const maximum = attemptLimit.parse(options.maxAttempts ?? (options.calibration ? 16 : 320));
+  if (options.calibration && (!rehearsal || options.legacy || team?.limits.red !== 2 || team.limits.blue !== 2 || maximum !== 16)) {
+    throw Error('Calibration requires one 2x2 team rehearsal and a 16-attempt ceiling');
+  }
+  // Bind the effective default too, without changing historical four-policy identities.
+  const budgeted = options.maxAttempts !== undefined || options.calibration || selected === commerce;
   const binding = digest(JSON.stringify(['portfolio-v1', catalogue, image, live, routes, rehearsal, ...(team ? ['teams-v1', team.limits] : []),
-    ...(options.maxAttempts !== undefined || options.calibration ? ['attempts-v1',maximum,!!options.calibration] : [])]));
+    ...(budgeted ? ['attempts-v1',maximum,!!options.calibration] : [])]));
   mkdirSync(directory, { recursive:true });
   const file = join(directory, 'portfolio-omega.sqlite');
   const journal = await SqliteOmegaDurableTaskJournalStore.open(file);
@@ -92,14 +99,14 @@ export async function runPortfolio(options:Options, api:Runtime = runtime) {
       if (active) ledger.wave(active.policy,wave);
       else ledger.stop(status,at);
       const data = { version:1, id, mode:live ? 'tirion' : 'offline', rehearsal, status, cloud:'not-submitted',
-        ...(options.maxAttempts !== undefined && { budget:{ maximum, adaptive:ledger.spent('adaptive'), fixed:ledger.spent('fixed') } }),
+        ...(budgeted && { budget:{ maximum, adaptive:ledger.spent('adaptive'), fixed:ledger.spent('fixed') } }),
         started:start.at, deadline, elapsedMs:Math.max(0,at - start.at), active, results, history, comparison:summarize(history,team?.workers),
         ...(team && { team:{ limits:team.limits, workers:[...team.workers,...wave] } }) };
       // The dashboard is an observer, never the checkpoint authority.
       try { publishDashboard(directory,id,data); } catch { console.warn('Dashboard snapshot unavailable'); }
       return data;
     };
-    for (const [s,scenario] of api.scenarios.entries()) {
+    for (const [s,scenario] of selected.entries()) {
       const baseline = await checkpoint(`baseline-${s}`, async () => {
         if (api.now() >= deadline) return null;
         const score = await api.publicChecks(image,scenario.sources,undefined,scenario.cases);

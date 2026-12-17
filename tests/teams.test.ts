@@ -16,6 +16,7 @@ import { portfolioCheckpoints, runPortfolio } from '../src/portfolio.js';
 import { allocate, teamWave } from '../src/teams.js';
 import { propose, type Project } from '../src/project.js';
 import { digest } from '../src/target.js';
+import { calibrationReport } from '../src/telemetry.js';
 import { teamLimits } from '../src/team-telemetry.js';
 
 function fixture(t:TestContext) {
@@ -180,6 +181,30 @@ test('review, workspace drift, lost dispatch, unconfirmed probes and deadline ca
     assert.deepEqual(await runPortfolio(options,api),result);
     assert.equal(calls.length,before);
   }
+});
+
+test('held-out calibration bypasses only the rehearsal slot clamp, measures actual overlap and replays once', async t => {
+  const { api,options,peak,calls,read } = fixture(t);
+  const config = { ...options,live:true,calibration:true };
+  for (const change of [{ rehearsal:false },{ team:{red:1} },{ maxAttempts:18 },{ legacy:true }]) {
+    await assert.rejects(runPortfolio({...config,...change},api),/Calibration/);
+  }
+  const run = await runPortfolio(config,api);
+  assert.equal(run.status,'rehearsed');
+  assert.equal(read().results[0].scenario,'calibration');
+  assert.equal(read().budget?.maximum,16);
+  assert.deepEqual(peak,{red:2,blue:2});
+  const report = calibrationReport(run.history,run.team!.workers,run.elapsedMs);
+  assert.ok(report.full);
+  assert.equal(report.attempts,8);
+  assert.equal(report.reportedSteps,8);
+  assert.equal(report.attemptsPerHour,8*3_600_000/run.elapsedMs);
+  const partial = calibrationReport(run.history,run.team!.workers.slice(1),run.elapsedMs);
+  assert.equal(partial.full,false);
+  assert.equal(partial.wavesPerHour,null);
+  assert.deepEqual(await runPortfolio(config,api),run);
+  assert.equal(calls.length,8);
+  await assert.rejects(runPortfolio({...config,calibration:false},api),/binding/);
 });
 
 test('live rehearsal keeps a single model invocation per role per arm, even at maximum capacity', async t => {
