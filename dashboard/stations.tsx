@@ -33,7 +33,7 @@ function Frequency({ rows, role }:{ rows:Row[]; role:'red' | 'blue' }) {
   return <div className={`frequency ${role}`}>{options.map(option => {
     const selected = rows.filter(t => t[role] === option);
     const score = rewards(selected,role);
-    return <div key={option}><div className="pair"><b>{option}</b><span>{selected.length} plans · {score.wins}/{score.attempts} wins</span></div>
+    return <div key={option}><div className="pair"><b>{option}</b><span>{selected.length} {selected.length === 1 ? 'plan' : 'plans'} · {score.wins}/{score.attempts} wins</span></div>
       <Meter max={30} value={rows.length ? Math.round(selected.length * 30 / rows.length) : 0}/></div>;
   })}</div>;
 }
@@ -91,6 +91,7 @@ export function Omega(view:View) {
         <Metric label="Replayed" value={receipts.length ? sum(receipts,r => r.replayed) : '—'}/></div>
       <p>Trial activity counts reported for {receipts.length}/{f.history.length} outcomes. Missing counts are unknown.</p>
       <p>Observer: {view.offline ? 'link down · retrying' : view.stale ? 'snapshot stale · awaiting update' : 'connected'}. Dispatch records do not confirm worker liveness.</p>
+      {f.active && <p>Trial ID: <code>{f.active.trialId}</code> · case {pad(f.active.plan.index + 1)}</p>}
       <div className="drill"><small>Recovery drill · 16 Dec 2026 · separate run</small>
         <div>15 persisted <ArrowRight/> Stop <ArrowRight/> 15 replayed</div><span>public-proof-01-2 · one outcome counted</span></div>
     </Panel></div>

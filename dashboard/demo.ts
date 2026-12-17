@@ -9,7 +9,8 @@ function trial(scenario:Row['scenario'], policy:Row['policy'], index:number, bef
   const money = index >= 8 && index <= 11;
   const improved = after > before;
   history.push({ scenario, policy, index, before, after, reproduced, improved,
-    trialId:`training-${n}`, red:money ? 'money' : 'boundaries', blue:money ? 'rounding' : 'comparisons',
+    trialId:`training-${scenario === 'checkout' ? 0 : 1}-${policy}-${history.filter(t => t.scenario === scenario && t.policy === policy).length}`,
+    red:money ? 'money' : 'boundaries', blue:money ? 'rounding' : 'comparisons',
     finished:started + (n + 1) * 105000, elapsedMs:100000, falsePositive:!reproduced, regressions:0,
     suiteFailure:false, redUsage:usage, blueUsage:usage, review:false,
     candidate:reproduced ? `${n}`.repeat(64) : null, snapshot:improved ? `${n + 1}`.repeat(64) : null,

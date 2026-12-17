@@ -33,6 +33,11 @@ test('projection discards extra fields at every level and rejects invalid eviden
     { history:demo.history.map(t => ({ ...t, regressions:1 })) }, { history:demo.history.map(t => ({ ...t, scenario:secret })) }]) {
     assert.throws(() => parseRun({ ...demo, ...change },demo.id));
   }
+  for (const fields of [{ trialId:'training-other' }, { omega:{ total:15, replayed:16, journaled:0 } },
+    { reproduced:false }, { falsePositive:true }, { snapshot:null }, { finished:0 }]) {
+    const history = [{ ...demo.history[0], ...fields }, ...demo.history.slice(1)];
+    assert.throws(() => parseRun({ ...demo, history },demo.id));
+  }
   assert.equal(historicalDraft(run,frameAt(run,run.elapsedMs)),false);
 });
 

@@ -29,25 +29,34 @@ export type Run = z.infer<typeof dashboard>;
 export type Row = Run['history'][number];
 export type Feed = { ids:string[]; run:Run | null };
 
+function validOutcome(row:Row) {
+  if (row.omega && (row.omega.replayed > row.omega.total || row.omega.journaled > row.omega.total)) return false;
+  if (row.falsePositive && row.reproduced) return false;
+  if (row.snapshot && (!row.candidate || !row.reproduced || row.suiteFailure)) return false;
+  if (row.regressions && !row.snapshot) return false;
+  if (row.improved !== (row.after > row.before) || row.after < row.before) return false;
+  return !row.improved || Boolean(row.snapshot && !row.regressions && !row.review);
+}
+
 function consistent(run:Run) {
   if (run.deadline - run.started !== 21_600_000 || Boolean(run.active) !== (run.status === 'running')) return false;
   const arms = new Map(run.results.map(arm => [`${arm.scenario}:${arm.policy}`, { ...arm, score:arm.initial, n:0 }]));
   if (arms.size !== run.results.length) return false;
+  function matchesTrial(t:Pick<Row,'trialId' | 'scenario' | 'policy'>) {
+    const arm = arms.get(`${t.scenario}:${t.policy}`);
+    return arm && arm.n < 10 && t.trialId === `${run.id}-${scenario.options.indexOf(t.scenario)}-${t.policy}-${arm.n}`;
+  }
   let time = run.started;
   for (const row of run.history) {
     const arm = arms.get(`${row.scenario}:${row.policy}`);
-    if (!arm || arm.score !== row.before || row.after < row.before || row.improved !== (row.after > row.before)) return false;
-    if (row.improved && (!row.reproduced || !row.candidate || !row.snapshot || row.regressions || row.review || row.suiteFailure)) return false;
+    if (!arm || !matchesTrial(row) || arm.score !== row.before || !validOutcome(row)) return false;
     if (row.finished < time || (run.status !== 'budget' && row.finished > run.started + run.elapsedMs) || row.elapsedMs > row.finished - run.started) return false;
     time = row.finished;
     arm.score = row.after;
     arm.n++;
   }
-  if (run.active && !arms.has(`${run.active.scenario}:${run.active.policy}`)) return false;
-  const trials = [...run.history, ...(run.active ? [run.active] : [])];
-  return new Set(trials.map(t => t.trialId)).size === trials.length &&
-    trials.every(t => t.trialId.startsWith(`${run.id}-`)) &&
-    [...arms.values()].every(arm => arm.score === arm.passed && arm.n === arm.trials);
+  if (run.active && !matchesTrial(run.active)) return false;
+  return [...arms.values()].every(arm => arm.score === arm.passed && arm.n === arm.trials);
 }
 
 export function parseRun(input:unknown, id:string):Run {

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { Console } from '../dashboard/App.js';
 import { demo } from '../dashboard/demo.js';
 import { eventsFor, stateLabel, type View } from '../dashboard/instruments.js';
 import { frameAt } from '../dashboard/playback.js';
@@ -36,6 +37,25 @@ test('completed instruments distinguish local retention, replay and conditional 
   assert.match(renderToStaticMarkup(createElement(Command,{ view,red:true })),/False positive/);
   assert.match(renderToStaticMarkup(createElement(Command,{ view,red:false })),/0 Cloud accepted/);
   assert.equal(eventsFor(view).filter(e => e.source === 'Blue').length,6);
+});
+
+test('source badge and transport distinguish demo, history, stale and disconnected dispatches', () => {
+  function consoleFor(run:View['run'], example=false, offline=false) {
+    return renderToStaticMarkup(createElement(Console,{ run, example, offline, ids:[run.id], select:() => {} }));
+  }
+  const historical = consoleFor(demo);
+  assert.match(historical,/>Historical</);
+  assert.match(historical,/Playback position/);
+  assert.match(consoleFor(demo,true),/>Demo</);
+  const first = demo.history[0];
+  const active = { policy:first.policy, scenario:first.scenario, trialId:first.trialId, plan:first };
+  const running = { ...demo, status:'running' as const, active, history:[], elapsedMs:0 };
+  const stale = consoleFor(running);
+  assert.match(stale,/Stale dispatch/);
+  assert.doesNotMatch(stale,/Playback position|Live snapshot/);
+  const current = { ...running, started:Date.now(), deadline:Date.now()+21600000 };
+  assert.match(consoleFor(current),/>Live snapshot</);
+  assert.match(consoleFor(current,false,true),/Telemetry disconnected/);
 });
 
 test('empty budget stop and older receipts do not manufacture verification or activity counts', () => {

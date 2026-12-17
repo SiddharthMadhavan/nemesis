@@ -1,5 +1,15 @@
 # Nemesis
 
+## NEMESIS // Night Shift Control
+
+From this checkout with Node 24.12+ and dependencies installed (`npm.cmd ci --ignore-scripts` on first setup):
+
+```powershell
+npm.cmd run dashboard
+```
+
+Open **http://127.0.0.1:4173**. This builds and starts the [read-only command centre](docs/NIGHT_SHIFT_CONTROL.md), **not** a shift. Choose a local portfolio snapshot or the labeled synthetic demo. Use Play to replay a completed run across all six stations. Ctrl+C stops only the viewer.
+
 ## Six-hour hackathon portfolio
 
 Use ordinary Windows PowerShell, Node 24.12+, Git for Windows, the existing sibling testbed and local Linux Docker Desktop. Use a **new ID** for a shift, not a rehearsal ID. The following commands authorize public model traffic and may incur charges; omit `-Tirion` for deterministic offline workers.

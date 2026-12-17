@@ -51,7 +51,7 @@ export function App() {
 }
 
 type ConsoleProps = ReturnType<typeof useFeed> & { run:Run };
-function Console({ run, example, offline, select, ids }:ConsoleProps) {
+export function Console({ run, example, offline, select, ids }:ConsoleProps) {
   const [station,setStation] = useState(0);
   const [now,setNow] = useState(Date.now);
   const [cursor,seek] = useState<number | null>(null);
@@ -97,7 +97,7 @@ function Console({ run, example, offline, select, ids }:ConsoleProps) {
     <nav aria-label="Stations">{stations.map(([title,Icon],i) => <button key={title} className={`tab tab-${i}`} aria-pressed={station === i} onClick={() => setStation(i)}>
       <Icon size={19}/>{title}<span>{pad(i+1)}</span></button>)}</nav>
     <div className="transport"><div className="run-state"><i/>{frame.status}<em>/</em>{run.mode}<em>/</em>{new Date(run.started).toISOString().slice(0,10)}</div>
-      {running ? <span>{live.stale ? 'Stale dispatch · clock held' : 'Dispatch snapshot · no heartbeat'}</span> :
+      {running ? <span>{live.stale ? 'Stale dispatch · last recorded time' : 'Dispatch snapshot · no heartbeat'}</span> :
         <div className="player"><button aria-label="Rewind" onClick={() => { seek(0); play(false); }}><RotateCcw/></button>
           <button onClick={toggle} disabled={!total} aria-label={playing ? 'Pause' : 'Play'}>{playing ? <Pause/> : <Play/>}</button>
           <span>Playback</span><input aria-label="Playback position" type="range" min={0} step={1} max={total} value={Math.floor(elapsed)} onChange={e => seek(Number(e.target.value))}/>
