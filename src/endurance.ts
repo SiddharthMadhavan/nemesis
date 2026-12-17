@@ -74,6 +74,9 @@ export class Endurance {
       if (w.retired !== undefined) this.append('retire',w.id,w.retired,{decision:w.decision,outcome:w.outcome},policy);
     }
   }
+  workerStart(policy:Policy,id:string,revision:string,at:number) {
+    this.append('worker-start',id,at,{revision},policy);
+  }
   transfer(policy:Policy,producer:string,revision:string,queued:number) {
     this.append('queued',producer,queued,{revision},policy);
   }

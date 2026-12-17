@@ -14,6 +14,7 @@ import { planTrial, policies, type Policy, type Plan } from './strategy.js';
 import { digest } from './target.js';
 import { metrics, publishDashboard, summarize, type Observation } from './telemetry.js';
 
+import { pooledVerification } from './guest-pool.js';
 import { projection, runPipeline, type Context } from './pipeline.js';
 import type { Verification } from './revalidate.js';
 import { allocate, teamWave } from './teams.js';
@@ -118,15 +119,15 @@ export async function runPortfolio(options:Options, api:Runtime = runtime) {
       return data;
     };
     if (asyncMode && team) {
-      const context:Context = { id,api,checkpoint,capacity,team,history,ledger,live,rehearsal,image,directory,deadline,
+      const context:Context = { id,api:pooledVerification(api),checkpoint,capacity,team,history,ledger,live,rehearsal,image,directory,deadline,
         catalogue,scenarios:selected,lanes:[],tickets:new Map(),transfers:[],review:false };
       pipeline = context;
-      const update = (at:number) => {
+      const publish = (status:string,at:number) => {
         while (results.length < context.lanes.length) results.push(context.lanes[results.length].result);
-        return at;
+        return dashboard(status,at);
       };
-      const end = await runPipeline(context,at => dashboard('running',update(at)));
-      return dashboard(end.status,update(end.at));
+      const end = await runPipeline(context,at => publish('running',at));
+      return publish(end.status,end.at);
     }
     for (const [s,scenario] of selected.entries()) {
       const baseline = await checkpoint(`baseline-${s}`, async () => {

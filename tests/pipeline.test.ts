@@ -6,6 +6,7 @@ import test, { type TestContext } from 'node:test';
 import { SqliteOmegaDurableTaskJournalStore } from '@future-agi/omega-core';
 import { calibration } from '../fixtures/commerce.js';
 import { parseRun } from '../dashboard/schema.js';
+import { guestPool } from '../src/guest-pool.js';
 import { Endurance } from '../src/endurance.js';
 import { shiftMs } from '../src/evaluation.js';
 import { runPipeline, type Context } from '../src/pipeline.js';
@@ -20,6 +21,24 @@ function latch() {
   const promise = new Promise<void>(done => { resolve = done; });
   return {promise,resolve};
 }
+
+test('compilers share FIFO capacity independently of manager limits and release it on failure',async () => {
+  const run = guestPool();
+  const hold = latch();
+  const order:number[] = [];
+  const jobs = [0,1,2,3].map(i => run(async () => {
+    order.push(i);
+    if (i === 1) throw Error('unavailable');
+    if (i === 0) await hold.promise;
+    return i;
+  }));
+  assert.deepEqual(order,[0,1]);
+  await assert.rejects(jobs[1],/unavailable/);
+  assert.equal(await jobs[3],3);
+  assert.deepEqual(order,[0,1,2,3]);
+  hold.resolve();
+  await Promise.all([jobs[0],jobs[2]]);
+});
 
 function setup(t:TestContext) {
   const directory = mkdtempSync(join(tmpdir(),'async-'));
@@ -180,6 +199,68 @@ test('uncertain dispatch, deadline and budget stop new work and are stable after
     assert.deepEqual(await runPortfolio(config,api),result);
     assert.equal(calls.length,n);
   }
+});
+
+test('two concurrent fixes to one parent: reprove disjoint changes and refuse conflicting writes', {timeout:30000},async t => {
+  for (const conflict of [false,true]) {
+    const { api,options,flags,calls,read } = setup(t);
+    flags.conflict = conflict;
+    const started = latch();
+    const discovered = latch();
+    const run = api.runProjectShift;
+    let competing = 0;
+    let producers = 0;
+    api.runProjectShift = async input => {
+      if (input.publicTask!.role === 'red') {
+        if (++producers === 4) discovered.resolve();
+        await discovered.promise;
+      }
+      if (input.shiftId.includes('-fixed-')) await started.promise;
+      else if (input.publicTask!.role === 'blue') {
+        if (++competing === 4) started.resolve();
+        await started.promise;
+      }
+      return run(input);
+    };
+    const result = await runPortfolio({...options,team:{red:4,blue:4}},api);
+    assert.equal(competing,4);
+    const measured = pipelineReport(result.team!.workers,result.elapsedMs);
+    assert.deepEqual(measured.peak,{red:4,blue:4});
+    const adaptive = read().results.find(r => r.policy === 'adaptive')!;
+    assert.equal(adaptive.passed,conflict ? 15 : 16);
+    if (!conflict) assert.ok(calls.filter(id => id.startsWith('check:')).length >= 3);
+    const retained = result.team!.workers.filter(w => w.id.includes('-adaptive-') && w.decision === 'retain');
+    assert.equal(retained.length,conflict ? 1 : 2);
+  }
+});
+
+test('paired multi-scenario scheduling carries eligible work across scenario boundaries and binds the same budget on replay',async t => {
+  const { api,options,read,calls } = setup(t);
+  api.scenarios = ['commerce-001','commerce-002','commerce-003'].map(name => ({...calibration.scenario,name}));
+  const config = {...options,rehearsal:false,live:true,maxAttempts:24,queueCapacity:5};
+  const ledger = new Endurance(join(options.directory,'portfolio-omega.sqlite'),options.id,24,Date.now,Date.now()+shiftMs);
+  const run = api.runProjectShift;
+  api.runProjectShift = async input => {
+    const policy = input.shiftId.includes('-adaptive-') ? 'adaptive' : 'fixed';
+    const meter = ledger.worker(policy,input.shiftId)(input.publicTask!.role);
+    meter.reserve(0);
+    meter.report(0,{exit:0,durationMs:1,modelSteps:1,error:null});
+    return run(input);
+  };
+  try {
+    const result = await runPortfolio(config,api);
+    assert.equal(result.status,'attempt-budget');
+    assert.ok(read().results.length >= 4);
+    for (const policy of ['adaptive','fixed'] as const) {
+      assert.ok(ledger.spent(policy) <= 12 && ledger.spent(policy) > 0);
+      assert.equal(result.budget![policy],ledger.spent(policy));
+      assert.ok(result.history.some(t => t.policy === policy && t.scenario === 'commerce-001'));
+    }
+    const n = calls.length;
+    assert.deepEqual(await runPortfolio(config,api),result);
+    assert.equal(calls.length,n);
+    await assert.rejects(runPortfolio({...config,maxAttempts:26},api),/binding/);
+  } finally { ledger.close(); }
 });
 
 test('bad limits, altered input and incompatible launch modes cannot dispatch',async t => {

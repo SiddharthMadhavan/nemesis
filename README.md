@@ -20,6 +20,16 @@ In the same [public portfolio environment](docs/PORTFOLIO.md), use a **fresh ID*
 
 The default caps are two Red and two Blue workers. Set `-RedWorkers 1` through `4` and `-BlueWorkers 1` through `4` independently. Omit `-Teams` and both limits for the original single-worker portfolio. Do not switch modes or limits when resuming. In the viewer, choose **Team demo** for a synthetic example without launching workers. See [manager decisions and budgets](docs/PORTFOLIO.md#team-mode).
 
+## Asynchronous Red and Blue managers
+
+For a **short offline** exercise of the durable producer-consumer queue, use a new ID:
+
+```powershell
+.\scripts\mvp.ps1 -Id pipeline-local -Portfolio -Pipeline
+```
+
+This selects three Red and three Blue slots. Use `-RedWorkers` and `-BlueWorkers` (1–4) and `-QueueCapacity` (1–16) to adjust the limits. No model calls or overnight run are enabled by this command. [Scheduling, recovery, counters and calibration](docs/PORTFOLIO.md#asynchronous-pipeline).
+
 ## Six-hour hackathon portfolio
 
 Use ordinary Windows PowerShell, Node 24.12+, Git for Windows, the existing sibling testbed and local Linux Docker Desktop. Use a **new ID** for a shift, not a rehearsal ID. The following commands authorize public model traffic and may incur charges; omit `-Tirion` for deterministic offline workers.

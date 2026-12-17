@@ -53,11 +53,12 @@ function enqueue(state:State,ticket:Ticket,at:number) {
   const { lane,red } = ticket;
   const { record,revision } = red;
   const keys = [family(red.plan),red.receipt!.proof.finding!.fingerprint].map(key => `${revision}:${key}`);
-  if (keys.some(key => lane.seen.has(key))) {
+  const duplicate = keys.some(key => lane.seen.has(key));
+  for (const key of keys) lane.seen.add(key);
+  if (duplicate) {
     record.outcome = 'duplicate';
     return;
   }
-  for (const key of keys) lane.seen.add(key);
   ticket.transfer = { producer:record.id,revision,queued:at,consumers:[] };
   state.transfers.push(ticket.transfer);
   state.ledger.transfer(lane.policy,record.id,revision,at);

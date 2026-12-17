@@ -77,7 +77,9 @@ async function prepare(c:Context,offer:Offer):Promise<Dispatch | undefined> {
 function work(c:Context,t:Ticket,job:Job) {
   return c.checkpoint(`worker-${job.record.id}`,async ():Promise<Completion> => {
     let receipt;
-    if (c.api.now() < c.deadline) {
+    const started = c.api.now();
+    if (started < c.deadline) {
+      c.ledger.workerStart(job.input.policy,job.record.id,job.revision,started);
       try {
         receipt = await executeAssignment({...c,arm:job.input,scenario:t.lane.scenario},job.assignment,job.record,job.workspace);
       } catch { /* No retry for missing, ambiguous or drifted worker evidence. */ }
@@ -170,21 +172,22 @@ class Pump {
     }
     const at = c.api.now();
     const stopping = c.review || at >= c.deadline;
-    let validating = running.filter(j => j.record.role === 'blue').length;
+    const busy = running.filter(j => j.record.role === 'blue').length;
+    let validating = tickets.filter(t => this.flights.has(t.pending.trialId)).length;
     for (const ticket of tickets.filter(done)) {
       const {trialId} = ticket.pending;
-      if (this.flights.has(trialId)) { validating++; continue; }
+      if (this.flights.has(trialId)) continue;
       if (stopping || !stale(ticket).length || solved(ticket)) {
         return {kind:'decision',trialId,revision:ticket.lane.revision,refreshed:{},at};
       }
-      if (validating < c.team.limits.blue) {
+      if (busy+validating < c.team.limits.blue) {
         this.start(trialId,() => refresh(c,ticket));
         validating++;
       }
     }
     let blocked = false;
     if (!stopping) {
-      const action = chooseWork(c,tickets,running,tickets.filter(t => this.flights.has(t.pending.trialId)).length);
+      const action = chooseWork(c,tickets,running,validating);
       if (action.offer) {
         const launch = await prepare(c,action.offer);
         if (launch) return launch;
