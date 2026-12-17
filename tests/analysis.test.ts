@@ -17,7 +17,7 @@ const ref = (name: string, sha: string) => ({ ref: `refs/heads/${name}`, object:
 const repository = { full_name: repo };
 const number = 42;
 const analysisDate = '2026-02-02T10:11:20+0000';
-const blob = (text: string) => createHash('sha1').update(`blob ${Buffer.byteLength(text)}\0${text}`).digest('hex');
+const blob = (text: string) => hash(text).slice(0, 40);
 const leaf = (path: string, sha: string) => ({ path, type: 'blob', mode: '100644', sha });
 const build = leaf('.github/workflows/build.yml', 'a'.repeat(40));
 const message = `Nemesis candidate ${digest}`;
@@ -52,6 +52,10 @@ function fixture(t: TestContext) {
     function result(data: unknown) {
       if (post && state.lost === path) throw new Error('Lost response github-secret');
       return Response.json(state.change(path, data), { status: post ? 201 : 200 });
+    }
+    for (const text of Object.values(files)) {
+      if (path === `git/blobs/${blob(text)}`) return result({ sha:blob(text), encoding:'base64',
+        size:Buffer.byteLength(text), content:Buffer.from(text).toString('base64') + '\n' });
     }
     switch (path) {
       case 'git/ref/heads/main': return result(ref('main', baseSha));
@@ -104,6 +108,16 @@ test('publishes only the exact proposed tree and draft; binds PR, workflow and b
     [`?project=${project}`, `?projectKey=${project}&pullRequest=42`, `?project=${project}`]);
   assert.deepEqual(await coordinate(input), expected);
   assert.equal(posts().length, 4);
+});
+
+test('before publishing a ref, verify exact changed bytes, not just a matching Git object ID', async t => {
+  for (const invalid of [{ sha:baseSha }, { encoding:'utf8' }, { size:1 },
+    { content:Buffer.from('export const z = 20;').toString('base64') }, { content:'???' }]) {
+    const { input, state, posts } = fixture(t);
+    state.change = (path,data) => path === `git/blobs/${blob(files['src/z.ts'])}` ? Object.assign({},data,invalid) : data;
+    assert.deepEqual(await coordinate(input), { gate:'unavailable' });
+    assert.deepEqual(posts().map(p => p.path), ['git/trees','git/commits']);
+  }
 });
 
 test('rejects invalid inputs and protected paths before even a read or claim', async t => {

@@ -79,7 +79,10 @@ export async function publicChecks(image: string, sources: Snapshot, run = state
 }
 
 export function createStore(sources: Snapshot = store, suite = regression) {
-  if (Object.keys(sources).sort().join('|') !== Object.keys(store).sort().join('|')) throw Error('Unexpected demo sources');
+  const names = Object.keys(sources);
+  if (names.length !== Object.keys(store).length || names.some(name => !Object.hasOwn(store, name))) {
+    throw Error('Unexpected demo sources');
+  }
   const root = mkdtempSync(join(tmpdir(), 'nemesis-public-'));
   for (const name of ['src', 'tests']) mkdirSync(join(root, name));
   for (const [name, text] of Object.entries(sources)) writeFileSync(join(root, name), text);

@@ -101,6 +101,12 @@ test('authenticated replay and evaluator failures reveal neither private diagnos
   await assert.rejects(evaluate(key, snapshot, port), /^Error: Evaluation unavailable$/);
 });
 
+test('snapshot serialization keeps ordinal path order for signatures regardless of insertion order', () => {
+  const files = { 'src/z.ts':'one', 'src/Zeta.ts':'two', 'src/a.ts':'three' };
+  assert.equal(canonical(files), '{"src/Zeta.ts":"two","src/a.ts":"three","src/z.ts":"one"}');
+  assert.equal(canonical(Object.fromEntries(Object.entries(files).reverse())),canonical(files));
+});
+
 test('reject traversal, tests, aliases, large sources, invalid cases and fabricated or missing responses', () => {
   for (const name of ['src/../x.ts', 'src/x.test.ts', 'tests/a.ts', 'src/x.js', 'src\\app.ts', 'src/APP.ts']) {
     assert.throws(() => canonical({ ...snapshot, [name]: 'x' }));

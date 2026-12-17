@@ -24,7 +24,8 @@ function requireValid(condition: unknown): asserts condition {
 }
 export function canonical(files: Snapshot) {
   requireValid(files && Object.getPrototypeOf(files) === Object.prototype);
-  const names = Object.keys(files).sort();
+  // Signed snapshots use ordinal ordering independent of the controller's locale.
+  const names = Object.keys(files).sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
   requireValid(names.length && names.length <= 80 && new Set(names.map(n => n.toLowerCase())).size === names.length);
   let bytes = 0;
   for (const name of names) {

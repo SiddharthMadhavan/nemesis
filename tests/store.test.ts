@@ -8,7 +8,8 @@ import { canonical } from '../src/evaluation.js';
 import { digest } from '../src/target.js';
 
 test('public checkout commits just the application and ordinary suite, not scoring cases', t => {
-  const project = createStore();
+  assert.throws(() => createStore({ ...store, 'src/extra.ts':'export {}' }), /Unexpected demo sources/);
+  const project = createStore(Object.fromEntries(Object.entries(store).reverse()));
   assert.equal(dirname(project.root), tmpdir());
   assert.match(basename(project.root), /^nemesis-public-[a-zA-Z0-9]+$/);
   t.after(() => rmSync(project.root, { recursive: true, force: true }));

@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { Api } from './api.js';
 
@@ -15,7 +14,7 @@ function ref(value: unknown, name: string) {
     .parse(value).object.sha;
 }
 
-function requireMatch(matches: boolean) {
+function requireMatch(matches: boolean): asserts matches {
   if (!matches) throw new Error('GitHub evidence mismatch');
 }
 
@@ -30,18 +29,25 @@ export interface Candidate {
   repo: string; baseSha: string; digest: string; branch: string; files: [string, string][];
 }
 
-/** Compare *all* leaf paths, modes, types and object IDs, including on recovery. */
+// Git object IDs locate blobs. Verify the actual bytes rather than trusting a legacy hash.
+async function checkBlob(api: Api, oid: string, content: string) {
+  const blob = z.object({ sha: z.literal(oid), encoding: z.literal('base64'),
+    size: z.literal(Buffer.byteLength(content)), content: z.string() })
+    .parse(await api.github(`git/blobs/${oid}`));
+  requireMatch(blob.content.replaceAll(/[\r\n]/g, '') === Buffer.from(content).toString('base64'));
+}
+
+/** Compare every leaf path, mode, type and unchanged ID, including on recovery. */
 async function prepare(api: Api, { baseSha, digest, branch, files }: Candidate, existing: unknown) {
   const base = commit.parse(await api.github(`git/commits/${baseSha}`));
   requireMatch(base.sha === baseSha);
   const expected = await entries(api, base.tree.sha);
   const build = expected.get(workflow);
   requireMatch(build?.type === 'blob' && build.mode === '100644');
+  const replacements = new Map(files);
   const changes = files.map(([path, content]) => {
     const old = expected.get(path);
-    const blob = createHash('sha1').update(`blob ${Buffer.byteLength(content)}\0${content}`).digest('hex');
-    if (old?.type !== 'blob' || old.mode !== '100644' || old.sha === blob) throw new Error('Invalid change');
-    old.sha = blob;
+    if (old?.type !== 'blob' || old.mode !== '100644') throw new Error('Invalid change');
     return { path, content, type: old.type, mode: old.mode };
   });
   const message = `Nemesis candidate ${digest}`;
@@ -63,8 +69,12 @@ async function prepare(api: Api, { baseSha, digest, branch, files }: Candidate, 
   requireMatch(actual.size === expected.size);
   for (const [path, before] of expected) {
     const after = actual.get(path);
-    requireMatch(after?.type === before.type && after.mode === before.mode &&
-      (before.type === 'tree' || after.sha === before.sha));
+    requireMatch(after?.type === before.type && after.mode === before.mode);
+    const content = replacements.get(path);
+    if (content !== undefined) {
+      requireMatch(after.sha !== before.sha);
+      await checkBlob(api, after.sha, content);
+    } else if (before.type !== 'tree') requireMatch(after.sha === before.sha);
   }
   if (existing === undefined) {
     const created = await api.create('ref', 'git/refs', { ref: `refs/heads/${branch}`, sha: revision });

@@ -36,8 +36,10 @@ type Options = {
   publicDemo?: (files: Snapshot) => Promise<{ digest: string; checks: boolean[] }>;
 };
 
+const defaultServices = { checkProject, coordinate };
+
 /** Separate evidence and task namespace: score experiments never change format or permissions. */
-export async function runProjectShift(options: Options, services = { checkProject, coordinate }) {
+export async function runProjectShift(options: Options, services = defaultServices) {
   const id = Id.parse(options.shiftId);
   if (options.publicDemo && (options.evaluate || options.publishDraft)) throw Error('Public demo cannot publish or use private scores');
   const project = inspectProject(options.authorizedTarget);

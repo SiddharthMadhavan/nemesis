@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { git } from '../src/git.js';
-import { inspectProject, patchedSources, probePath, propose } from '../src/project.js';
+import { inspectProject, patchedSources, probePath, propose, publicText } from '../src/project.js';
 import { digest } from '../src/target.js';
 
 function fixture(t: TestContext) {
@@ -70,6 +70,15 @@ test('changed files are canonical, applicable and evidence-bound, including abse
   const same = { path: 'src/Z.ts', source: project.sources['src/Z.ts'] };
   assert.throws(() => propose(project, [same]));
   assert.deepEqual(propose(project, [edits[0], same]).files, { 'src/sub/api.ts': 'A\nB\n' });
+});
+
+test('credential filtering handles long colon runs, multiple URLs and ordinary ports', () => {
+  for (const text of ['https://user:pass@example.invalid', 'a://host b://x:y:z@domain', 'x://a:b@']) {
+    assert.throws(() => publicText(text), /Unsafe/);
+  }
+  for (const text of ['https://localhost:3000/users/@me', 'x://a' + ':'.repeat(60_000)]) {
+    assert.equal(publicText(text),text);
+  }
 });
 
 test('fail closed on unsafe public text, oversized files, probe collisions and unsupported manifests', t => {

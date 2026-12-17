@@ -14,11 +14,20 @@ export const probePath = 'tests/nemesis-probe.test.ts';
 const home = realpathSync(fileURLToPath(new URL('..', import.meta.url)));
 const limit = 64 * 1024;
 const ineligible = /bench|hidden|private|secret|credential|oracle|\.d\.ts$|(?:^|[./_-])(?:spec|test|tests|fixtures?|node_modules|keys?|tokens?|passwords?)(?:[./_-]|$)/i;
-const secret = /-----BEGIN [^\n]*PRIVATE KEY-----|(?:gh[pousr]_|github_pat_|sk-|AKIA)[\w-]{16,}|:\/\/[^\s/]+:[^\s/]+@|(?:password|api[_-]?key|secret|token)["']?\s*[:=]\s*["'`][^"'`]+/i;
+const secret = /-----BEGIN [^\n]*PRIVATE KEY-----|(?:gh[pousr]_|github_pat_|sk-|AKIA)[\w-]{16,}|(?:password|api[_-]?key|secret|token)["']?\s*[:=]\s*["'`][^"'`]+/i;
+
+function hasUrlCredentials(value: string) {
+  for (const match of value.matchAll(/:\/\/([^\s/]+)/g)) {
+    const authority = match[1];
+    const colon = authority.indexOf(':', 1);
+    if (colon > 0 && authority.lastIndexOf('@') > colon + 1) return true;
+  }
+  return false;
+}
 
 export function publicText(value: string) {
   if (typeof value !== 'string' || !value.trim() || Buffer.byteLength(value) > limit ||
-      /[\0\uD800-\uDFFF\uFFFD]/u.test(value) || secret.test(value)) throw new Error('Unsafe public text');
+      /[\0\uD800-\uDFFF\uFFFD]/u.test(value) || secret.test(value) || hasUrlCredentials(value)) throw new Error('Unsafe public text');
   return value;
 }
 
