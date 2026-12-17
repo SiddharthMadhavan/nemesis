@@ -14,12 +14,14 @@ import { planTrial, policies, type Policy, type Plan } from './strategy.js';
 import { digest } from './target.js';
 import { metrics, publishDashboard, summarize, type Observation } from './telemetry.js';
 
+import { projection, runPipeline, type Context } from './pipeline.js';
+import type { Verification } from './revalidate.js';
 import { allocate, teamWave } from './teams.js';
 import { teamLimits, type Limits, type TeamRecord, type WorkerRecord } from './team-telemetry.js';
 
-type Options = { directory:string; id:string; image:string; live:boolean; rehearsal:boolean; team?:Partial<Limits>; maxAttempts?:number; calibration?:boolean; legacy?:boolean };
+type Options = { directory:string; id:string; image:string; live:boolean; rehearsal:boolean; team?:Partial<Limits>; maxAttempts?:number; calibration?:boolean; legacy?:boolean; pipeline?:boolean; queueCapacity?:number };
 const runtime = { now:Date.now, createStore, inspectProject, runProjectShift, publicChecks, scenarios:commerce };
-type Runtime = typeof runtime;
+type Runtime = typeof runtime & Pick<Verification,'checkProject'>;
 type Arm = { policy:Policy; files:Snapshot; checks:boolean[]; local:Observation[] };
 const count = (checks:boolean[]) => checks.filter(Boolean).length;
 
@@ -68,18 +70,25 @@ export async function runPortfolio(options:Options, api:Runtime = runtime) {
   const { directory, image, live, rehearsal } = options;
   const id = Id.max(40).parse(options.id);
   if (!/^sha256:[0-9a-f]{64}$/.test(image)) throw Error('Expected immutable image ID');
-  const selected = options.calibration ? [calibration.scenario] :
+  const asyncMode = !!options.pipeline;
+  if (asyncMode && (options.legacy || options.calibration)) throw Error('Pipeline uses its own calibration and catalogue');
+  if (!asyncMode && options.queueCapacity !== undefined) throw Error('Queue capacity requires pipeline mode');
+  const selected = options.calibration || (asyncMode && rehearsal && api === runtime) ? [calibration.scenario] :
     api === runtime && (options.legacy || rehearsal) ? scenarios : api.scenarios;
   const catalogue = selected.map(scenarioId);
   const routes = live ? ['RED_PROFILE','RED_MODEL','BLUE_PROFILE','BLUE_MODEL'].map(k => process.env[`NEMESIS_${k}`]) : [];
-  const team:TeamRecord | undefined = options.team === undefined ? undefined : { limits:teamLimits.parse(options.team), workers:[] };
-  const maximum = attemptLimit.parse(options.maxAttempts ?? (options.calibration ? 16 : 320));
+  const limits = asyncMode ? {red:3,blue:3,...options.team} : options.team;
+  const team:TeamRecord | undefined = limits === undefined ? undefined : { limits:teamLimits.parse(limits), workers:[] };
+  const capacity = options.queueCapacity ?? 2*(team?.limits.blue ?? 1);
+  if (!Number.isInteger(capacity) || capacity < 1 || capacity > 16) throw Error('Invalid queue capacity');
+  const maximum = attemptLimit.parse(options.maxAttempts ?? (options.calibration || (asyncMode && rehearsal) ? 16 : 320));
   if (options.calibration && (!rehearsal || options.legacy || team?.limits.red !== 2 || team.limits.blue !== 2 || maximum !== 16)) {
     throw Error('Calibration requires one 2x2 team rehearsal and a 16-attempt ceiling');
   }
   // Bind the effective default too, without changing historical four-policy identities.
-  const budgeted = options.maxAttempts !== undefined || options.calibration || selected === commerce;
+  const budgeted = asyncMode || options.maxAttempts !== undefined || options.calibration || selected === commerce;
   const binding = digest(JSON.stringify(['portfolio-v1', catalogue, image, live, routes, rehearsal, ...(team ? ['teams-v1', team.limits] : []),
+    ...(asyncMode ? ['pipeline-v1',capacity] : []),
     ...(budgeted ? ['attempts-v1',maximum,!!options.calibration] : [])]));
   mkdirSync(directory, { recursive:true });
   const file = join(directory, 'portfolio-omega.sqlite');
@@ -95,17 +104,30 @@ export async function runPortfolio(options:Options, api:Runtime = runtime) {
     ledger.start(start.at,binding);
     const history:Observation[] = [];
     const results: { scenario:string; id:string; policy:Policy; initial:number; passed:number; trials:number }[] = [];
+    let pipeline:Context | undefined;
     const dashboard = (status:string, at:number, active?:{ scenario:string; policy:Policy; trialId:string; plan:Plan }, wave:WorkerRecord[] = []) => {
       if (active) ledger.wave(active.policy,wave);
-      else ledger.stop(status,at);
+      else if (status !== 'running') ledger.stop(status,at);
       const data = { version:1, id, mode:live ? 'tirion' : 'offline', rehearsal, status, cloud:'not-submitted',
         ...(budgeted && { budget:{ maximum, adaptive:ledger.spent('adaptive'), fixed:ledger.spent('fixed') } }),
         started:start.at, deadline, elapsedMs:Math.max(0,at - start.at), active, results, history, comparison:summarize(history,team?.workers),
+        ...(pipeline && {pipeline:projection(pipeline)}),
         ...(team && { team:{ limits:team.limits, workers:[...team.workers,...wave] } }) };
       // The dashboard is an observer, never the checkpoint authority.
       try { publishDashboard(directory,id,data); } catch { console.warn('Dashboard snapshot unavailable'); }
       return data;
     };
+    if (asyncMode && team) {
+      const context:Context = { id,api,checkpoint,capacity,team,history,ledger,live,rehearsal,image,directory,deadline,
+        catalogue,scenarios:selected,lanes:[],tickets:new Map(),transfers:[],review:false };
+      pipeline = context;
+      const update = (at:number) => {
+        while (results.length < context.lanes.length) results.push(context.lanes[results.length].result);
+        return at;
+      };
+      const end = await runPipeline(context,at => dashboard('running',update(at)));
+      return dashboard(end.status,update(end.at));
+    }
     for (const [s,scenario] of selected.entries()) {
       const baseline = await checkpoint(`baseline-${s}`, async () => {
         if (api.now() >= deadline) return null;

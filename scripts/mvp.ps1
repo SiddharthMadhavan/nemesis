@@ -8,12 +8,23 @@ param(
   [ValidateRange(1,4)][int]$RedWorkers = 2,
   [ValidateRange(1,4)][int]$BlueWorkers = 2,
   [switch]$Calibration,
+  [switch]$Pipeline,
+  [ValidateRange(1,16)][int]$QueueCapacity,
   [switch]$Legacy,
   [ValidateRange(2,20000)][int]$MaxAttempts,
   [switch]$Shift
 )
 $ErrorActionPreference = 'Stop'
 $hasLimit = $PSBoundParameters.ContainsKey('MaxAttempts')
+$hasCapacity = $PSBoundParameters.ContainsKey('QueueCapacity')
+if ($hasCapacity -and !$Pipeline) { throw '-QueueCapacity requires -Pipeline' }
+if ($Pipeline) {
+  if (!$Portfolio -or $Legacy -or $Calibration) { throw 'Use -Portfolio -Pipeline without -Legacy or -Calibration' }
+  $Teams = $true
+  if (!$PSBoundParameters.ContainsKey('RedWorkers')) { $RedWorkers = 3 }
+  if (!$PSBoundParameters.ContainsKey('BlueWorkers')) { $BlueWorkers = 3 }
+  if (!$hasCapacity) { $QueueCapacity = 2 * $BlueWorkers }
+}
 if ($hasLimit -and (!$Portfolio -or $MaxAttempts % 2)) { throw 'Use an even -MaxAttempts with -Portfolio' }
 if ($Legacy -and (!$Portfolio -or !$Shift)) { throw '-Legacy requires -Portfolio -Shift' }
 if ($Calibration -and (!$Portfolio -or !$Teams -or $Shift -or $RedWorkers -ne 2 -or $BlueWorkers -ne 2 -or $hasLimit)) {
@@ -71,6 +82,7 @@ try {
   if ($Portfolio) {
     $teamArgs = @()
     if ($Teams) { $teamArgs = @('teams', $RedWorkers, $BlueWorkers) }
+    if ($Pipeline) { $teamArgs += @('pipeline', $QueueCapacity) }
     if ($hasLimit) { $teamArgs += @('attempts', $MaxAttempts) }
     node --import tsx scripts/portfolio.ts $Id $image $mode $budget @teamArgs
   } else {

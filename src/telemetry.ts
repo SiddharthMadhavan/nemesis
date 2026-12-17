@@ -71,6 +71,29 @@ export function summarize(rows: Observation[], workers?:WorkerRecord[]) {
   });
 }
 
+// Integrate half-open dispatch intervals. Three Red jobs overlapping one Blue
+// count once towards shared wall time, not three times.
+export function pipelineReport(workers:WorkerRecord[],elapsedMs:number) {
+  const changes = workers.flatMap(w => w.dispatched === undefined || w.finished === undefined ? [] : [
+    {role:w.role,at:w.dispatched,delta:1},{role:w.role,at:w.finished,delta:-1},
+  ]).sort((a,b) => a.at-b.at || a.delta-b.delta);
+  const active = {red:0,blue:0};
+  const peak = {red:0,blue:0};
+  const workerMs = {red:0,blue:0};
+  let prior = 0;
+  let overlapMs = 0;
+  for (const {role,at,delta} of changes) {
+    const dt = at-prior;
+    if (active.red && active.blue) overlapMs += dt;
+    workerMs.red += active.red*dt;
+    workerMs.blue += active.blue*dt;
+    active[role] += delta;
+    peak[role] = Math.max(peak[role],active[role]);
+    prior = at;
+  }
+  return {elapsedMs,overlapMs,peak,workerMs};
+}
+
 // Measure overlap from recorded dispatch intervals, never from configured capacity.
 export function calibrationReport(rows:Observation[], workers:WorkerRecord[], elapsedMs:number) {
   const waves = rows.map(row => {

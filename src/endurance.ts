@@ -36,6 +36,11 @@ export class Endurance {
       .get(this.id,policy)!;
     return Number(result.n);
   }
+  claimed(policy:Policy,id:string,role:'red'|'blue') {
+    const prefix = `${id}:${role}:`;
+    return Number(this.db.prepare("SELECT count(*) AS n FROM portfolio_events WHERE run=? AND policy=? AND kind='attempt' AND subject IN (?,?)")
+      .get(this.id,policy,prefix+'0',prefix+'1')!.n);
+  }
   // Admit a wave only if all slots, including the sole permitted exit-75 retry, fit.
   fits(policy:Policy,slots:number) { return this.spent(policy)+2*slots <= this.maximum/2; }
   worker(policy:Policy,worker:string):MeterFactory {
