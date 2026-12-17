@@ -4,6 +4,7 @@ import { AgentGraph } from './AgentGraph.js';
 import { historicalDraft, pad, startOf, utc, type Frame } from './playback.js';
 import type { Run } from './schema.js';
 import { workerEvents } from './Workers.js';
+import { Pipeline } from './Pipeline.js';
 
 export type View = { run:Run; frame:Frame; stale:boolean; offline:boolean; demo:boolean; playing?:boolean; seekRevision?:number };
 export function Panel({ title, icon:Icon, extra, children, styleName = '' }:{ title:string; icon:LucideIcon; extra?:ReactNode; children:ReactNode; styleName?:string }) {
@@ -24,7 +25,8 @@ export function Stats({ frame:f }:{ frame:Frame }) {
 export function stateLabel({ frame:f, offline, stale }:View) {
   if (offline) return 'Disconnected';
   if (stale) return 'Last dispatch';
-  if (f.active && f.status === 'playback') return 'Replay';
+  if (f.pipeline && f.status === 'running') return 'Pipeline open';
+  if ((f.active || f.pipeline?.pending.length) && f.status === 'playback') return 'Replay';
   if (f.active) return f.team ? 'Wave open' : 'Dispatched';
   if (f.status === 'human-review') return 'Review';
   return f.status === 'playback' ? 'Standby' : 'Stand down';
@@ -32,6 +34,7 @@ export function stateLabel({ frame:f, offline, stale }:View) {
 export function Topology({ view, omega=false }:{ view:View; omega?:boolean }) {
   return <section className="panel topology">
     <AgentGraph view={view}/>
+    <Pipeline frame={view.frame}/>
     {!omega && <Stats frame={view.frame}/>}
   </section>;
 }
@@ -55,7 +58,17 @@ export function eventsFor({ run, frame }:View) {
   }
   if (active && !frame.team) events.push({ at:frame.status === 'playback' ? startOf(run.history[frame.history.length]) : run.started + run.elapsedMs,
     source:'Omega', text:`${active.scenario} / ${active.policy} · plan dispatched · ${active.plan.red} → ${active.plan.blue}` });
-  if (!active && frame.status !== 'playback') events.push({ at:run.started + frame.elapsed, source:'Omega', text:`Portfolio closed · ${frame.status} · ${frame.history.length} ${frame.team ? 'waves' : 'trials'} recorded` });
+  if (frame.pipeline) {
+    const workers = new Map(frame.team?.workers.map(w => [w.id,w]));
+    for (const t of frame.pipeline.transfers) {
+      events.push({ at:t.queued, source:'Red', text:`${t.producer} · finding queued · source ${t.revision.slice(0,12)}` });
+      for (const id of t.consumers) {
+        events.push({ at:workers.get(id)!.dispatched!, source:'Blue', text:`Transfer · ${t.producer} → ${id} · source ${t.revision.slice(0,12)}` });
+      }
+      if (t.closed !== undefined) events.push({ at:t.closed, source:'Omega', text:`${t.producer} · transfer closed · ${t.consumers.length} Blue dispatches` });
+    }
+  }
+  if (frame.status !== 'running' && frame.status !== 'playback') events.push({ at:run.started + frame.elapsed, source:'Omega', text:`Portfolio closed · ${frame.status} · ${frame.history.length} ${frame.team ? 'waves' : 'trials'} recorded` });
   return events.reverse().sort((a,b) => b.at-a.at);
 }
 export function FeedPanel({ view }:{ view:View }) {

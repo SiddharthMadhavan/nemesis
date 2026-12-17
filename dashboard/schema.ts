@@ -17,6 +17,11 @@ const budget = z.object({ maximum:count.min(2).max(maximumAttempts).multipleOf(2
 const plan = z.object({ red:z.enum(['boundaries', 'money']), blue:z.enum(['comparisons', 'rounding']), index:count.max(15) });
 const usage = z.object({ attempts:count, reportedSteps:count, unreported:count, durationMs:count, error:Attempt.shape.error });
 const identity = { scenario, policy, trialId:Id };
+const pipeline = z.object({
+  capacity:count.min(1).max(16),
+  pending:z.array(z.object({ ...identity, plan, started:count })).max(20),
+  transfers:z.array(z.object({ producer:Id, revision:Digest, queued:count, consumers:z.array(Id).max(2), closed:count.optional() })).max(trialCapacity),
+});
 const observation = plan.extend({
   ...identity, before:checks, after:checks, finished:count, elapsedMs:count, candidate:Digest.nullable(), snapshot:Digest.nullable(),
   reproduced:z.boolean(), improved:z.boolean(), falsePositive:z.boolean(), regressions:checks, suiteFailure:z.boolean(),
@@ -29,7 +34,7 @@ const dashboard = z.object({
   version:z.literal(1), id:Id.max(40), mode:z.enum(['tirion','offline']), rehearsal:z.boolean(),
   status:z.enum(['running','budget','attempt-budget','rehearsed','exhausted','human-review']), cloud:z.literal('not-submitted'),
   started:count.max(8e15), deadline:count.max(8e15), elapsedMs:count.max(1e12),
-  active:z.object({ ...identity, plan }).optional(),
+  active:z.object({ ...identity, plan }).optional(), pipeline:pipeline.optional(),
   results:z.array(z.object({ scenario, policy, initial:checks, passed:checks, trials:count.max(trialsPerPolicy) })).max(armCapacity),
   history:z.array(observation).max(trialCapacity), team:teamRecord.optional(), budget:budget.optional(),
 });
@@ -65,11 +70,13 @@ function validTeam(run:Run) {
   const ids = new Set<string>();
   const winners = new Set<string>();
   const rows = new Map(run.history.map(t => [t.trialId,t]));
+  const pending = new Set(run.pipeline?.pending.map(t => t.trialId));
   for (const w of workers) {
     const row = rows.get(w.trialId);
-    if (!row && w.trialId !== run.active?.trialId) return false;
+    if (!row && w.trialId !== run.active?.trialId && !pending.has(w.trialId)) return false;
     const slot = Number(w.id.at(-1));
-    if (ids.has(w.id) || slot >= limits[w.role] || w.id !== `${w.trialId}-${w.role[0]}${slot}`) return false;
+    const positions = run.pipeline ? (w.role === 'red' ? 1 : 2) : limits[w.role];
+    if (ids.has(w.id) || slot >= positions || w.id !== `${w.trialId}-${w.role[0]}${slot}`) return false;
     ids.add(w.id);
     if (!lifecycle(w,run.started,row?.finished ?? run.started + run.elapsedMs,!!row)) return false;
     if (w.decision === 'retain') {
@@ -80,8 +87,81 @@ function validTeam(run:Run) {
   return run.history.every(t => winners.has(t.trialId) === t.improved);
 }
 
+// Half-open intervals: a receipt can free a slot at the exact time it is reused.
+function withinLimit(intervals:[number,number | undefined][], limit:number) {
+  const changes = new Map<number,number>();
+  for (const [start,end] of intervals) {
+    changes.set(start,(changes.get(start) ?? 0)+1);
+    if (end !== undefined) changes.set(end,(changes.get(end) ?? 0)-1);
+  }
+  let current = 0;
+  for (const [,delta] of [...changes].sort(([a],[b]) => a-b)) {
+    current += delta;
+    if (current > limit) return false;
+  }
+  return true;
+}
+
+type Transfer = z.infer<typeof pipeline>['transfers'][number];
+function validTransfer(red:WorkerRecord, blue:WorkerRecord[], transfer?:Transfer, row?:Row) {
+  if (red.decision !== 'credit') return !transfer && !blue.length && !(red.retired !== undefined && red.outcome === 'reproduced');
+  if (!transfer || transfer.queued !== red.retired || transfer.closed !== row?.finished || (row && !row.reproduced)) return false;
+  const consumers = new Set(transfer.consumers);
+  if (consumers.size !== transfer.consumers.length || consumers.size !== blue.length) return false;
+  return blue.every((w,i) => w.id === `${red.trialId}-b${i}` && consumers.has(w.id) && w.spawned >= transfer.queued &&
+    w.index === red.index && w.module === red.module && (row || w.decision !== 'retain'));
+}
+
+function validPipelineWorker(w:WorkerRecord) {
+  if (w.dispatched === undefined) return false;
+  if (w.role === 'red') return w.gain === undefined && w.outcome !== 'verified' && w.outcome !== 'rejected';
+  return w.outcome !== 'reproduced' && w.outcome !== 'duplicate' && w.outcome !== 'unconfirmed';
+}
+
+function validPipeline(run:Run, arms:Set<string>) {
+  const { transfers,capacity } = run.pipeline!;
+  const { workers,limits } = run.team!;
+  if (!workers.every(validPipelineWorker)) return false;
+  for (const role of ['red','blue'] as const) {
+    const jobs = workers.filter(w => w.role === role);
+    if (!withinLimit(jobs.map(w => [w.spawned,w.finished]),limits[role])) return false;
+  }
+  if (!withinLimit(transfers.map(t => [t.queued,t.closed]),capacity)) return false;
+  const jobs = new Map(workers.map(w => [w.id,w]));
+  const queue = new Map(transfers.map(t => [t.producer,t]));
+  if (queue.size !== transfers.length || transfers.some(t => jobs.get(t.producer)?.decision !== 'credit')) return false;
+
+  return validIssuance(run,arms,jobs,queue);
+}
+
+function validIssuance(run:Run, arms:Set<string>, jobs:Map<string,WorkerRecord>, queue:Map<string,Transfer>) {
+  // Score changes follow resolution order. Identity instead follows Red issuance,
+  // including unresolved assignments and ties within a single clock tick.
+  const trials = [...run.history,...run.pipeline!.pending];
+  const start = (id:string) => jobs.get(`${id}-r0`)?.spawned ?? 0;
+  trials.sort((a,b) => start(a.trialId)-start(b.trialId) || Number(a.trialId.at(-1))-Number(b.trialId.at(-1)));
+  const issued = new Map<string,{ red:number; blue:number }>();
+  for (const t of trials) {
+    const arm = `${t.scenario}:${t.policy}`;
+    const counts = issued.get(arm) ?? { red:0,blue:0 };
+    if (!arms.has(arm) || t.trialId !== `${run.id}-${scenarioIndices.get(t.scenario)}-${t.policy}-${counts.red}`) return false;
+    const red = jobs.get(`${t.trialId}-r0`);
+    const plan = 'plan' in t ? t.plan : t;
+    const started = 'started' in t ? t.started : t.finished-t.elapsedMs;
+    if (!red || red.strategy !== plan.red || red.index !== plan.index || started !== red.spawned) return false;
+    const blue = [jobs.get(`${t.trialId}-b0`),jobs.get(`${t.trialId}-b1`)].filter(w => w !== undefined);
+    if (!validTransfer(red,blue,queue.get(red.id),'finished' in t ? t : undefined)) return false;
+    counts.red++;
+    counts.blue += blue.length;
+    if (Math.max(counts.red,counts.blue) > trialsPerPolicy) return false;
+    issued.set(arm,counts);
+  }
+  return true;
+}
+
 function consistent(run:Run) {
-  if (run.deadline - run.started !== 21_600_000 || Boolean(run.active) !== (run.status === 'running')) return false;
+  if (run.deadline - run.started !== 21_600_000) return false;
+  if (run.pipeline ? run.active || !run.team : Boolean(run.active) !== (run.status === 'running')) return false;
   const arms = new Map(run.results.map(arm => [`${arm.scenario}:${arm.policy}`, { ...arm, score:arm.initial, n:0 }]));
   if (arms.size !== run.results.length || (run.status === 'attempt-budget' && !run.budget)) return false;
   const families = new Set(run.results.map(r => r.scenario.startsWith('commerce-') ? 'commerce' :
@@ -94,13 +174,14 @@ function consistent(run:Run) {
   let time = run.started;
   for (const row of run.history) {
     const arm = arms.get(`${row.scenario}:${row.policy}`);
-    if (!arm || !matchesTrial(row) || arm.score !== row.before || !validOutcome(row)) return false;
+    if (!arm || (!run.pipeline && !matchesTrial(row)) || arm.score !== row.before || !validOutcome(row)) return false;
     if (row.finished < time || (run.status !== 'budget' && row.finished > run.started + run.elapsedMs) || row.elapsedMs > row.finished - run.started) return false;
     time = row.finished;
     arm.score = row.after;
     arm.n++;
   }
   if (run.active && !matchesTrial(run.active)) return false;
+  if (run.pipeline && !validPipeline(run,new Set(arms.keys()))) return false;
   return [...arms.values()].every(arm => arm.score === arm.passed && arm.n === arm.trials);
 }
 

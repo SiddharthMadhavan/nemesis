@@ -4,11 +4,16 @@ import type { View } from './instruments.js';
 import { clock, pad, utc, type Frame } from './playback.js';
 
 type Role = WorkerRecord['role'];
-const waveId = (frame:Frame) => (frame.active ?? frame.last)?.trialId;
+export function currentWorkers(frame:Frame,role:Role) {
+  const wave = (frame.active ?? frame.last)?.trialId;
+  return frame.team?.workers.filter(w => w.role === role &&
+    (frame.pipeline ? w.retired === undefined : w.trialId === wave)) ?? [];
+}
 
 export function transmitting({ frame, run, stale, offline, playing }:View, worker:WorkerRecord) {
   return !offline && !stale && (frame.status === 'running' || (frame.status === 'playback' && playing === true)) &&
-    frame.active?.trialId === worker.trialId && worker.dispatched !== undefined && worker.dispatched <= run.started + frame.elapsed &&
+    (frame.pipeline ? frame.pipeline.pending.some(t => t.trialId === worker.trialId) : frame.active?.trialId === worker.trialId) &&
+    worker.dispatched !== undefined && worker.dispatched <= run.started + frame.elapsed &&
     worker.finished === undefined && worker.retired === undefined && !worker.outcome;
 }
 
@@ -55,7 +60,7 @@ function WorkerNode({ worker:w, view }:{ worker:WorkerRecord; view:View }) {
         {flow && <path d="M0 6H24" strokeDasharray="4 3" strokeWidth="2" className="flow"/>}
         <circle cx="23" cy="6" r="3" fill={flow ? 'currentColor' : 'var(--panel)'}/>
       </svg>
-      <b>{w.id.slice(w.trialId.length+1)} / {w.strategy}</b><span>{w.module} · case {pad(w.index+1)}</span>
+      <b>{view.frame.pipeline ? w.id : w.id.slice(w.trialId.length+1)} / {w.strategy}</b><span>{w.module} · case {pad(w.index+1)}</span>
       <span className="worker-status">{w.reason} → {status}{w.retired !== undefined && ` · ${retirement(w)}`}</span>
     </summary>
     <WorkerLog view={view} worker={w}/>
@@ -67,11 +72,12 @@ export function Workers({ view, role }:{ view:View; role:Role }) {
   const { frame } = view;
   if (!frame.team) return null;
   const workers = frame.team.workers.filter(w => w.role === role);
-  const current = workers.filter(w => w.trialId === waveId(frame));
+  const current = currentWorkers(frame,role);
   const retired = workers.filter(w => w.retired !== undefined).sort((a,b) => (b.retired ?? 0) - (a.retired ?? 0));
   const selected = retired.find(w => w.id === selection);
   return <section className={`workers ${role}`} aria-label={`${role} workers`}>
-    <div className="pair"><b>{role} / {frame.active ? 'current' : 'last'} wave</b><span>{current.length} assigned · cap {frame.team.limits[role]}</span></div>
+    <div className="pair"><b>{role} / {frame.pipeline ? 'open assignments' : `${frame.active ? 'current' : 'last'} wave`}</b>
+      <span>{frame.pipeline ? `${frame.pipeline.utilization[role]} dispatched` : `${current.length} assigned`} · cap {frame.team.limits[role]}</span></div>
     {current.map(w => <WorkerNode key={w.id} worker={w} view={view}/>)}
     {!current.length && <small>No assignments recorded</small>}
     {!!retired.length && <select aria-label={`${role} retired worker logs`} value={selected?.id ?? ''} onChange={event => select(event.target.value)}>

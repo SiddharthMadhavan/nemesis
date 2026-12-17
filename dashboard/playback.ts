@@ -1,4 +1,5 @@
 import type { Row, Run } from './schema.js';
+import type { WorkerRecord } from '../src/team-telemetry.js';
 
 export const staleMs = 5 * 60_000;
 export const duration = (run:Run) => Math.max(run.elapsedMs, (run.history.at(-1)?.finished ?? run.started) - run.started);
@@ -15,31 +16,62 @@ export function liveTime(run:Run, now:number) {
   return { stale, elapsed:run.status === 'running' && !stale ? Math.max(run.elapsedMs, now - run.started) : duration(run) };
 }
 
+function pipelineAt(run:Run, workers:WorkerRecord[], time:number) {
+  if (!run.pipeline) return;
+  const { capacity } = run.pipeline;
+  const issued = new Map(workers.map(w => [w.id,w]));
+  // A resolved row can name the winning Blue strategy. Reconstruct open work
+  // from Red spawns, never by looking ahead to the selected candidate.
+  const pending = [...run.history,...run.pipeline.pending].flatMap(t => {
+    const { scenario,policy,trialId } = t;
+    const red = issued.get(`${trialId}-r0`);
+    if (!red || ('finished' in t && t.finished <= time)) return [];
+    return [{ scenario,policy,trialId,started:red.spawned,index:red.index }];
+  }).sort((a,b) => a.started-b.started || a.trialId.localeCompare(b.trialId));
+  const transfers = run.pipeline.transfers.filter(t => t.queued <= time).map(t => {
+    const transfer = { ...t, consumers:t.consumers.filter(id => issued.get(id)?.dispatched !== undefined) };
+    if (t.closed === undefined || t.closed > time) delete transfer.closed;
+    return transfer;
+  });
+  const outstanding = transfers.filter(t => t.closed === undefined);
+  const backlog = outstanding.filter(t => !t.consumers.length).length;
+  const active = workers.filter(w => w.dispatched !== undefined && w.finished === undefined);
+  const utilization = { red:active.filter(w => w.role === 'red').length, blue:active.filter(w => w.role === 'blue').length };
+  return { capacity,pending,transfers,backlog,outstanding:outstanding.length,utilization };
+}
+
 export function frameAt(run:Run, elapsed:number) {
   const time = run.started + elapsed;
   const history = run.history.filter(t => t.finished <= time);
-  const next = run.history[history.length];
+  const next = run.pipeline ? undefined : run.history[history.length];
   const end = elapsed >= duration(run);
   const active = next && startOf(next) <= time
     ? { scenario:next.scenario, policy:next.policy, trialId:next.trialId, plan:{ red:next.red, blue:next.blue, index:next.index } }
     : end ? run.active : undefined;
   const last = history.at(-1);
-  const focus = active ?? last ?? run.results[0];
+  const team = run.team && { limits:run.team.limits, workers:run.team.workers.filter(w => w.spawned <= time).map(worker => {
+    const w = { ...worker };
+    if (w.dispatched === undefined || w.dispatched > time) delete w.dispatched;
+    if (w.finished === undefined || w.finished > time) { delete w.finished; delete w.outcome; delete w.gain; }
+    if (w.retired === undefined || w.retired > time) {
+      delete w.retired;
+      delete w.decision;
+      // A concurrent repair can change the final gain during revalidation.
+      if (run.pipeline) delete w.gain;
+    }
+    return w;
+  }) };
+  const pipeline = pipelineAt(run,team?.workers ?? [],time);
+  const focus = active ?? pipeline?.pending[0] ?? last ?? (!pipeline || end ? run.results[0] : undefined);
   const seen = new Set(history.map(t => t.scenario));
   if (focus) seen.add(focus.scenario);
+  for (const t of pipeline?.pending ?? []) seen.add(t.scenario);
   const results = run.results.filter(r => end || seen.has(r.scenario)).map(r => {
     const rows = history.filter(t => t.scenario === r.scenario && t.policy === r.policy);
     return { ...r, trials:rows.length, passed:rows.at(-1)?.after ?? r.initial };
   });
   const arm = results.find(r => r.scenario === focus?.scenario && r.policy === focus?.policy);
-  const team = run.team && { limits:run.team.limits, workers:run.team.workers.filter(w => w.spawned <= time).map(worker => {
-    const w = { ...worker };
-    if (w.dispatched === undefined || w.dispatched > time) delete w.dispatched;
-    if (w.finished === undefined || w.finished > time) { delete w.finished; delete w.outcome; delete w.gain; }
-    if (w.retired === undefined || w.retired > time) { delete w.retired; delete w.decision; }
-    return w;
-  }) };
-  return { history, results, team, arm, elapsed, active, last, status:end ? run.status : 'playback',
+  return { history, results, team, pipeline, arm, elapsed, active, last, status:end ? run.status : 'playback',
     defects:team ? team.workers.filter(w => w.decision === 'credit').length : history.filter(t => t.reproduced).length, repairs:history.filter(t => t.improved).length,
     regressions:sum(history, t => t.regressions), suites:history.filter(t => t.suiteFailure).length };
 }

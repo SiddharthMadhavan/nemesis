@@ -6,12 +6,14 @@ import { clock, historicalDraft, pad, rewards, startOf, sum, utc, type Frame } f
 import type { Row } from './schema.js';
 import type { WorkerRecord } from '../src/team-telemetry.js';
 import { Workers } from './Workers.js';
+import { Pipeline } from './Pipeline.js';
 
 export function Control(view:View) {
   const { frame,run } = view;
   const arm = frame.arm;
   return <div className="shift">
     <CommandMap view={view}/>
+    <Pipeline frame={frame}/>
     <div className="elapsed"><small>Shift elapsed / 6h</small><Timer ms={frame.elapsed}/></div>
     <div className="operations"><Stats frame={frame}/>
       <div className="checks">{arm ? <><small>{arm.scenario} · {arm.policy}</small>
@@ -128,6 +130,7 @@ export function Strategy({ frame:f }:View) {
     const rows = f.history.filter(t => t.policy === policy);
     const ids = new Set(rows.map(t => t.trialId));
     if (f.active?.policy === policy) ids.add(f.active.trialId);
+    for (const t of f.pipeline?.pending ?? []) if (t.policy === policy) ids.add(t.trialId);
     const workers = f.team?.workers.filter(w => ids.has(w.trialId));
     return <Panel key={policy} title={`${policy} policy`} icon={policy === 'adaptive' ? FlaskConical : ChartSpline} extra={<span className="tag">{clock(sum(rows,t => t.elapsedMs))}</span>}>
       <div className="stats"><Metric label={workers ? 'Waves' : 'Trials'} value={rows.length}/><Metric label="Repairs" value={rows.filter(t => t.improved).length}/><Metric tint="green" label="Checks gained" value={`+${sum(rows,t => t.after - t.before)}`}/></div>
@@ -136,7 +139,7 @@ export function Strategy({ frame:f }:View) {
     </Panel>;
   })}</div>
     {f.team ? <Panel title="Allocation decisions" icon={Target}>
-      <p>Recorded assignments include the current wave. Red earns credit for unique findings. Blue verification is distinct from winning the single retained patch. Wave scores include completed waves only.</p>
+      <p>Recorded assignments include {f.pipeline ? 'all open trials' : 'the current wave'}. Red earns credit for unique findings. Blue verification is distinct from winning the single retained patch. Wave scores include completed waves only.</p>
     </Panel> : <Panel title="Exploration vs exploitation" icon={Target} extra={<span className="tag">Adaptive · proxy</span>}>
       <p><b className="red">Red {first} untried / {adaptive.length-first} repeat</b> &nbsp; · &nbsp; <b className="blue">Blue {blueFirst} untried / {adaptive.length-blueFirst} repeat</b></p>
       <p>First vs previously rewarded or evaluated choices across scenarios. Blue history is conditional on reproduction within a Red strategy. Repeat choices can still explore. Partial comparisons do not establish superiority.</p>
@@ -161,7 +164,8 @@ export function Omega(view:View) {
       {f.history.map(t => <div key={t.trialId}><time>{utc(startOf(t))} → {utc(t.finished)}</time>{t.scenario} / {t.policy} · plan → outcome
         {t.omega && <b>{t.omega.journaled} journaled · {t.omega.replayed} replayed</b>}</div>)}
       {f.active && <div><time>{f.active.policy}</time>{f.active.scenario} · awaiting outcome</div>}
-      {!f.active && f.status !== 'playback' && <div><time>{utc(view.run.started+f.elapsed)}</time>Terminal snapshot · {f.status}</div>}</div>
+      {f.pipeline?.pending.map(t => <div key={t.trialId}><time>{utc(t.started)}</time>{t.scenario} / {t.policy} · {t.trialId} · unresolved</div>)}
+      {f.status !== 'running' && f.status !== 'playback' && <div><time>{utc(view.run.started+f.elapsed)}</time>Terminal snapshot · {f.status}</div>}</div>
     </Panel></div>;
 }
 

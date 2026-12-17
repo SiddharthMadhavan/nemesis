@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
-import { workerDuration, workerEvents } from './Workers.js';
+import { currentWorkers, workerDuration, workerEvents } from './Workers.js';
 import type { View } from './instruments.js';
 import { managerName, unavailable, type Agent, type Division } from './network.js';
 import { clock, pad, sum, utc, type Frame } from './playback.js';
@@ -27,6 +27,7 @@ export function details(agent:Agent,view:View):Record<string,string> {
   const { role,worker:w } = agent;
   if (w) {
     const row = frame.history.find(t => t.trialId === w.trialId);
+    const transfer = frame.pipeline?.transfers.find(t => t.producer === w.id || t.consumers.includes(w.id));
     const score = w.gain === undefined ? '' : ` · +${w.gain} checks`;
     const outcome = w.outcome ? `${w.outcome}${score}` : unavailable;
     return {
@@ -34,6 +35,8 @@ export function details(agent:Agent,view:View):Record<string,string> {
       Strategy:`${w.strategy} · ${w.reason}`, Timing:workerDuration(view,w),
       'Model usage':'Unavailable per worker', [role === 'red' ? 'Discovery' : 'Evaluation']:outcome,
       Decision:w.decision === 'retain' ? 'Retained locally' : w.decision ?? unavailable,
+      ...(transfer && { 'Source digest':transfer.revision, 'Queued UTC':utc(transfer.queued),
+        'Red → Blue':`${transfer.producer} → ${transfer.consumers.join(', ') || (transfer.closed === undefined ? 'queued' : 'no dispatch')}` }),
       ...(w.decision === 'retain' && row && { 'Wave result':evaluation(row), 'Patch digest':row.candidate ?? unavailable }),
     };
   }
@@ -43,12 +46,14 @@ export function details(agent:Agent,view:View):Record<string,string> {
   };
   const { active, last, team } = frame;
   const wave = active ?? last;
-  const jobs = team?.workers.filter(job => job.role === role && job.trialId === wave?.trialId);
+  const jobs = team && role ? currentWorkers(frame,role) : undefined;
   const strategy = role ? active?.plan[role] ?? last?.[role] : wave?.policy;
   const scope = wave ? `${wave.scenario} / ${wave.policy}` : unavailable;
   return {
     'Agent ID':unavailable, Parent:role ? 'Omega Coordinator' : 'None · root', 'Run ID':view.run.id,
-    [active ? 'Assignment' : 'Last scope']:scope,
+    ...(frame.pipeline ? { Assignment:`${frame.pipeline.pending.length} open trials`,
+      Backlog:`${frame.pipeline.backlog} queued · ${frame.pipeline.outstanding}/${frame.pipeline.capacity} outstanding`,
+      ...(role && { Dispatched:`${frame.pipeline.utilization[role]}/${team!.limits[role]}` }) } : { [active ? 'Assignment' : 'Last scope']:scope }),
     Strategy:(jobs ? [...new Set(jobs.map(job => job.strategy))].join(', ') : strategy) || unavailable,
     [role ? 'Duration' : 'Run elapsed']:role ? unavailable : clock(frame.elapsed),
     'Usage (closed)':usage(frame,role),

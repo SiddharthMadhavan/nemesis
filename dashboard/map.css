@@ -105,6 +105,28 @@ main.tactical {
 .receipt-label { position:absolute; top:calc(100% + 22px); width:215px; font:500 12px/1.3 var(--mono); color:var(--ink); letter-spacing:0; pointer-events:none }
 .retention,.discovery,.recovery { color:var(--green) }
 .departed { width:70px; height:70px; border:1px solid; pointer-events:none; font-size:24px; opacity:0 }
+.pipeline { border-top:1px solid #754022; background:#0b0603; font-size:12px }
+.pipeline summary { display:flex; gap:1.3em; align-items:center; padding:8px var(--edge,14px); cursor:pointer; color:var(--amber) }
+.pipeline summary::-webkit-details-marker { display:none }
+.pipeline summary svg { margin-left:auto }
+.pipeline[open] summary svg { transform:rotate(180deg) }
+.manifest { padding:0 var(--edge,14px) 10px; max-height:38dvh; overflow:auto; overscroll-behavior:contain; overflow-wrap:anywhere }
+.manifest small { display:block; margin:10px 0 }
+.manifest div { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 13px; padding:7px 0; border-top:1px solid var(--line) }
+.manifest code,.manifest time { color:var(--muted) }
+.shift:has(.pipeline) .command-map { bottom:calc(var(--rail) + var(--ticker) + 33px) }
+.shift .pipeline { position:absolute; z-index:3; left:0; right:0; bottom:calc(var(--rail) + var(--ticker)) }
+.map-node .call-sign { font-size:17px; letter-spacing:0 }
+.worker-node b { overflow-wrap:anywhere }
+@media(max-width:940px) {
+  .pipeline .handoff { display:none }
+  .pipeline summary { gap:1em; font-size:11px }
+}
+@media(max-width:560px) {
+  .pipeline summary { gap:4px 10px; flex-wrap:wrap; font-size:10px; justify-content:space-between }
+  .pipeline summary svg { margin-left:0 }
+  .shift:has(.pipeline) .command-map { bottom:calc(var(--rail) + var(--ticker) + 46px) }
+}
 @media(prefers-reduced-motion:no-preference) {
   .map-card { animation:expand-node .22s cubic-bezier(.16,.82,.31,1) }
   .map-peek { animation:reveal .12s ease-out }

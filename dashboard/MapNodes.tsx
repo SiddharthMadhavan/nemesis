@@ -37,7 +37,7 @@ export function MapNode({ agent:n,view,selected,active,pinned,preview,hover,insp
     onPointerEnter={() => hover(n.id)} onPointerLeave={() => hover('')} onFocus={() => hover(n.id)} onBlur={() => hover('')}
     onPointerDown={() => hover('')} onClick={() => inspect(n.id)}
     style={{ width:n.width,height:n.height,transform:`translate(${n.x-n.width/2}px,${n.y-n.height/2}px)` }}>
-    <Ring active={active}/><strong>{shortName(n)}</strong>
+    <Ring active={active}/><strong className={n.callSign ? 'call-sign' : undefined}>{shortName(n)}</strong>
     {n.kind === 'manager' && <small>{role}</small>}
     <span className="node-state"><i/>{n.status}</span>
     {pinned && <Pin className="pin" size={15} aria-label="Pinned"/>}

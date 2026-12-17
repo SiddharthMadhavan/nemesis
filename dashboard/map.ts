@@ -6,7 +6,7 @@ export type Size = { width:number; height:number };
 export type Folds = Partial<Record<Division,boolean>>;
 export const orientation = (p:Point, portrait:boolean) => portrait ? { x:p.y, y:p.x } : p;
 export const parentId = (n:Agent) => n.worker?.role ?? 'omega';
-export const shortName = (n:Agent) => n.worker?.id.slice(-2) ?? n.role ?? n.id;
+export const shortName = (n:Agent) => n.callSign ?? n.worker?.id.slice(-2) ?? n.role ?? n.id;
 export const tint = (n:Agent) => n.role ?? (n.kind === 'arbiter' ? 'green' : 'omega');
 
 export function mapFrame(view:View, folded:Folds) {
