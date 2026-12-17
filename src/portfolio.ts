@@ -12,14 +12,17 @@ import { planTrial, policies, type Policy, type Plan } from './strategy.js';
 import { digest } from './target.js';
 import { metrics, publishDashboard, summarize, type Observation } from './telemetry.js';
 
-type Options = { directory:string; id:string; image:string; live:boolean; rehearsal:boolean };
+import { allocate, teamWave } from './teams.js';
+import { teamLimits, type Limits, type TeamRecord, type WorkerRecord } from './team-telemetry.js';
+
+type Options = { directory:string; id:string; image:string; live:boolean; rehearsal:boolean; team?:Partial<Limits> };
 const runtime = { now:Date.now, createStore, inspectProject, runProjectShift, publicChecks, scenarios };
 type Runtime = typeof runtime;
 type Arm = { policy:Policy; files:Snapshot; checks:boolean[]; local:Observation[] };
 const count = (checks:boolean[]) => checks.filter(Boolean).length;
 
 // Each decision has its own stable epoch. Reconstruct from immutable receipts, not the dashboard.
-function checkpoints(journal: SqliteOmegaDurableTaskJournalStore, id:string) {
+export function portfolioCheckpoints(journal: SqliteOmegaDurableTaskJournalStore, id:string) {
   return async function checkpoint<T>(epochId:string, work:() => T | Promise<T>): Promise<T> {
     const receipt = await runOmegaDurableTaskEpoch({ taskId:digest(`portfolio:${id}`), epochId, journal,
       claimLeaseMs: 25 * 60_000, steps:[{ stepKind:'activity', stepId:'record', handler:async () => {
@@ -65,20 +68,23 @@ export async function runPortfolio(options:Options, api:Runtime = runtime) {
   if (!/^sha256:[0-9a-f]{64}$/.test(image)) throw Error('Expected immutable image ID');
   const catalogue = api.scenarios.map(scenarioId);
   const routes = live ? ['RED_PROFILE','RED_MODEL','BLUE_PROFILE','BLUE_MODEL'].map(k => process.env[`NEMESIS_${k}`]) : [];
-  const binding = digest(JSON.stringify(['portfolio-v1', catalogue, image, live, routes, rehearsal]));
+  const team:TeamRecord | undefined = options.team === undefined ? undefined : { limits:teamLimits.parse(options.team), workers:[] };
+  const binding = digest(JSON.stringify(['portfolio-v1', catalogue, image, live, routes, rehearsal, ...(team ? ['teams-v1', team.limits] : [])]));
   mkdirSync(directory, { recursive:true });
   const journal = await SqliteOmegaDurableTaskJournalStore.open(join(directory, 'portfolio-omega.sqlite'));
-  const checkpoint = checkpoints(journal, id);
+  const checkpoint = portfolioCheckpoints(journal, id);
   try {
     const start = await checkpoint('start', () => ({ binding, at:api.now() }));
     if (start.binding !== binding) throw Error('Portfolio binding changed');
     const deadline = start.at + shiftMs;
     const history:Observation[] = [];
     const results: { scenario:string; id:string; policy:Policy; initial:number; passed:number; trials:number }[] = [];
-    const dashboard = (status:string, at:number, active?:{ scenario:string; policy:Policy; trialId:string; plan:Plan }) => {
+    const dashboard = (status:string, at:number, active?:{ scenario:string; policy:Policy; trialId:string; plan:Plan }, wave:WorkerRecord[] = []) => {
       const data = { version:1, id, mode:live ? 'tirion' : 'offline', rehearsal, status, cloud:'not-submitted',
-        started:start.at, deadline, elapsedMs:Math.max(0,at - start.at), active, results, history, comparison:summarize(history) };
-      publishDashboard(directory,id,data);
+        started:start.at, deadline, elapsedMs:Math.max(0,at - start.at), active, results, history, comparison:summarize(history),
+        ...(team && { team:{ limits:team.limits, workers:[...team.workers,...wave] } }) };
+      // The dashboard is an observer, never the checkpoint authority.
+      try { publishDashboard(directory,id,data); } catch { console.warn('Dashboard snapshot unavailable'); }
       return data;
     };
     for (const [s,scenario] of api.scenarios.entries()) {
@@ -90,6 +96,7 @@ export async function runPortfolio(options:Options, api:Runtime = runtime) {
       });
       if (!baseline) return dashboard('budget',deadline);
       const prior = history.filter(row => row.policy === 'adaptive');
+      const findings = { adaptive:new Set<string>(), fixed:new Set<string>() };
       const arms:Arm[] = policies.map(policy => ({ policy, files:scenario.sources, checks:baseline, local:[] }));
       for (const arm of arms) results.push({ scenario:scenario.name, id:catalogue[s], policy:arm.policy,
         initial:count(baseline), passed:count(baseline), trials:0 });
@@ -98,23 +105,36 @@ export async function runPortfolio(options:Options, api:Runtime = runtime) {
       while (true) {
         let progressed = false;
         for (const arm of arms) {
-          const plan = planTrial(arm.policy, arm.checks, arm.local, prior, live ? undefined : arm.files);
+          const allocation = team && allocate(team,arm,history,live,rehearsal);
+          const plan = allocation ? allocation.red[0]?.plan : planTrial(arm.policy, arm.checks, arm.local, prior, live ? undefined : arm.files);
           if (!plan) continue;
           const trialId = `${id}-${s}-${arm.policy}-${arm.local.length}`;
           const pending = await checkpoint(`plan-${trialId}`, () => {
             if (api.now() >= deadline) return null;
             const started = api.now();
+            if (allocation) return { root:'', revision:'', plan, allocation, started };
             const { root, revision } = api.createStore(arm.files,scenario.suite);
             return { root, revision, plan, started };
           });
           if (!pending) return dashboard('budget',deadline);
           if (JSON.stringify(plan) !== JSON.stringify(pending.plan)) throw Error('Portfolio strategy drift');
-          const outcome = await checkpoint(`outcome-${trialId}`, async () => {
+          type Outcome = Awaited<ReturnType<typeof execute>> & Partial<Pick<Awaited<ReturnType<typeof teamWave>>, 'records' | 'keys'>>;
+          const outcome = await checkpoint<Outcome | null>(`outcome-${trialId}`, async () => {
             if (api.now() >= deadline) return null;
-            dashboard('running', api.now(), { scenario:scenario.name, policy:arm.policy, trialId, plan });
+            const active = { scenario:scenario.name, policy:arm.policy, trialId, plan };
+            const update = (records:WorkerRecord[]) => dashboard('running',api.now(),active,records);
+            update([]);
+            if (team && pending.allocation) {
+              return teamWave({ api, scenario, arm, team, trialId, directory, image, live, deadline, started:pending.started,
+                checkpoint, seen:findings[arm.policy], update },pending.allocation);
+            }
             return execute(api,options,scenario,arm,plan,pending,trialId);
           });
           if (!outcome) return dashboard('human-review',deadline);
+          if (team && outcome.records && outcome.keys) {
+            team.workers.push(...outcome.records);
+            outcome.keys.forEach(key => findings[arm.policy].add(key));
+          }
           history.push(outcome.row);
           arm.local.push(outcome.row);
           arm.files = outcome.files;

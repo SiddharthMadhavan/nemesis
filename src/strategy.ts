@@ -8,9 +8,9 @@ export const trialsPerPolicy = 10;
 
 /** Both arms see only their own current failing checks. Fixed scans in order, alternating operators
  * on repeated attempts at the same case. It never reads win rates or another scenario's outcomes. */
-export function planTrial(policy: Policy, checks: boolean[], local: Trial[], priorAdaptive: Trial[], offline?: Snapshot): Plan | null {
+export function planTrial(policy: Policy, checks: boolean[], local: Trial[], priorAdaptive: Trial[], offline?: Snapshot, repairs?: Trial[]): Plan | null {
   if (local.length >= trialsPerPolicy || checks.every(Boolean)) return null;
-  if (policy === 'adaptive') return choose(checks, [...priorAdaptive, ...local], offline, local);
+  if (policy === 'adaptive') return choose(checks, [...priorAdaptive, ...local], offline, local, repairs);
   const count = (i: number) => local.filter(row => row.index === i).length;
   const index = checks.map((_, i) => i).filter(i => !checks[i]).sort((a,b) => count(a) - count(b))[0];
   const red = index >= 8 && index <= 11 ? 'money' : 'boundaries';

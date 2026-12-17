@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { teamRecord, type WorkerRecord } from '../src/team-telemetry.js';
 import { Attempt, Digest, Id } from '../src/contracts.js';
 import type { Observation } from '../src/telemetry.js';
 
@@ -23,7 +24,7 @@ const dashboard = z.object({
   started:count.max(8e15), deadline:count.max(8e15), elapsedMs:count.max(1e12),
   active:z.object({ ...identity, plan }).optional(),
   results:z.array(z.object({ scenario, policy, initial:checks, passed:checks, trials:count.max(10) })).max(8),
-  history:z.array(observation).max(80),
+  history:z.array(observation).max(80), team:teamRecord.optional(),
 });
 export type Run = z.infer<typeof dashboard>;
 export type Row = Run['history'][number];
@@ -36,6 +37,39 @@ function validOutcome(row:Row) {
   if (row.regressions && !row.snapshot) return false;
   if (row.improved !== (row.after > row.before) || row.after < row.before) return false;
   return !row.improved || Boolean(row.snapshot && !row.regressions && !row.review);
+}
+
+function lifecycle(worker:WorkerRecord, start:number, end:number, completed:boolean) {
+  const { spawned, dispatched, finished, retired, outcome, decision, role } = worker;
+  if (spawned < start || spawned > end || (dispatched !== undefined && (dispatched < spawned || dispatched > end))) return false;
+  if ((finished === undefined) !== !outcome || (retired === undefined) !== !decision) return false;
+  if (finished !== undefined && (finished < (dispatched ?? spawned) || finished > end)) return false;
+  if (retired !== undefined && (finished === undefined || retired < finished || retired > end)) return false;
+  if (completed && retired === undefined) return false;
+  if (outcome && dispatched === undefined && outcome !== 'budget' && outcome !== 'failed') return false;
+  if (decision === 'retain') return role === 'blue' && outcome === 'verified' && !!worker.gain;
+  if (decision === 'credit') return role === 'red' && outcome === 'reproduced';
+  return !decision || decision === (role === 'red' ? 'no-credit' : 'discard');
+}
+
+function validTeam(run:Run) {
+  if (!run.team) return true;
+  const { workers, limits } = run.team;
+  const ids = new Set<string>();
+  const winners = new Set<string>();
+  for (const w of workers) {
+    const row = run.history.find(t => t.trialId === w.trialId);
+    if (!row && w.trialId !== run.active?.trialId) return false;
+    const slot = Number(w.id.at(-1));
+    if (ids.has(w.id) || slot >= limits[w.role] || w.id !== `${w.trialId}-${w.role[0]}${slot}`) return false;
+    ids.add(w.id);
+    if (!lifecycle(w,run.started,row?.finished ?? run.started + run.elapsedMs,!!row)) return false;
+    if (w.decision === 'retain') {
+      if (winners.has(w.trialId) || (row && (!row.improved || w.gain !== row.after-row.before))) return false;
+      winners.add(w.trialId);
+    }
+  }
+  return run.history.every(t => winners.has(t.trialId) === t.improved);
 }
 
 function consistent(run:Run) {
@@ -61,6 +95,6 @@ function consistent(run:Run) {
 
 export function parseRun(input:unknown, id:string):Run {
   const run = dashboard.parse(input);
-  if (run.id !== id || !consistent(run)) throw Error('Inconsistent portfolio snapshot');
+  if (run.id !== id || !consistent(run) || !validTeam(run)) throw Error('Inconsistent portfolio snapshot');
   return run;
 }

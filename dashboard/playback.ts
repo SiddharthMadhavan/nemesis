@@ -32,8 +32,15 @@ export function frameAt(run:Run, elapsed:number) {
     return { ...r, trials:rows.length, passed:rows.at(-1)?.after ?? r.initial };
   });
   const arm = results.find(r => r.scenario === focus?.scenario && r.policy === focus?.policy);
-  return { history, results, arm, elapsed, active, last, status:end ? run.status : 'playback',
-    defects:history.filter(t => t.reproduced).length, repairs:history.filter(t => t.improved).length,
+  const team = run.team && { limits:run.team.limits, workers:run.team.workers.filter(w => w.spawned <= time).map(worker => {
+    const w = { ...worker };
+    if (w.dispatched === undefined || w.dispatched > time) delete w.dispatched;
+    if (w.finished === undefined || w.finished > time) { delete w.finished; delete w.outcome; delete w.gain; }
+    if (w.retired === undefined || w.retired > time) { delete w.retired; delete w.decision; }
+    return w;
+  }) };
+  return { history, results, team, arm, elapsed, active, last, status:end ? run.status : 'playback',
+    defects:team ? team.workers.filter(w => w.decision === 'credit').length : history.filter(t => t.reproduced).length, repairs:history.filter(t => t.improved).length,
     regressions:sum(history, t => t.regressions), suites:history.filter(t => t.suiteFailure).length };
 }
 export type Frame = ReturnType<typeof frameAt>;
