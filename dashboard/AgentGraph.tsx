@@ -98,7 +98,7 @@ export function AgentGraph({ view }:{ view:View }) {
   const [viewport,move] = useState<Camera>();
   const [size,resize] = useState({ width:870,height:375 });
   const signals = useReturns(view);
-  const compact = size.width < 590;
+  const compact = size.width < 540;
   const { nodes,edges } = network(view,positions,folded,signals,compact);
   const team = view.frame.team;
   const archived = team?.workers.find(w => w.id === selected && w.retired !== undefined);
@@ -109,9 +109,14 @@ export function AgentGraph({ view }:{ view:View }) {
     setPositions(old => ({ ...old,[id]:p }));
   });
   useEffect(() => {
+    let previousWidth = 0;
     const observer = new ResizeObserver(([entry]) => {
       const { width,height } = entry.contentRect;
-      if (width > 50 && height > 50) resize({ width,height });
+      if (width <= 50 || height <= 50) return;
+      // Docking the inspector changes the viewport, not the user's node positions.
+      if (width !== previousWidth) move(undefined);
+      previousWidth = width;
+      resize({ width,height });
     });
     observer.observe(surface.current!);
     return () => observer.disconnect();

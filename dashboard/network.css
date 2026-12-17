@@ -49,7 +49,7 @@
 .arbiter .insignia,.worker .insignia { width:29px; height:33px }
 .worker .node-face { padding:0 8px; gap:6px }
 .worker .node-label b { font-size:20px }
-.worker .node-label span { font-size:12px; letter-spacing:0; gap:4px; max-width:112px; white-space:normal }
+.worker .node-label span { font-size:13px; letter-spacing:0; gap:4px; max-width:112px; white-space:normal }
 .worker .node-label i { flex-shrink:0; width:4px; height:4px }
 .sr-text { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
 .inspector { display:block; position:absolute; top:0; right:0; bottom:0; width:min(335px,100%); background:#0e0804; border-left:2px solid; overflow:auto; z-index:2; box-shadow:-12px 0 26px #0009; font-size:12px; color:var(--gold) }
@@ -67,10 +67,15 @@
 .inspector ul { list-style:none; margin:4px 0 0; padding:0 }
 .inspector li { padding:6px 0; border-bottom:1px solid var(--dim) }
 .inspector time { display:block; font-size:10px }
-@container (min-width:880px) {
-  .agent-graph:has(.inspector) { padding-right:288px }
-  .inspector { width:288px; box-shadow:none }
-  .agent-graph:has(.inspector) .map-strip { gap:4px 10px; font-size:10px }
+@container (min-width:820px) {
+  .agent-graph:has(.inspector) { padding-right:276px }
+  .inspector { width:276px; box-shadow:none }
+  .agent-graph:has(.inspector) .map-strip { gap:4px 10px; font-size:10px; letter-spacing:0 }
+  .agent-graph:has(.inspector) .map-strip select { max-width:112px }
+}
+@container (820px <= width < 900px) {
+  .agent-graph:has(.inspector) .map-tools span { display:none }
+  .agent-graph:has(.inspector) h2 { margin-right:auto }
 }
 @container (max-width:605px) {
   .panel .map-tools { padding:6px; font-size:11px; gap:5px }

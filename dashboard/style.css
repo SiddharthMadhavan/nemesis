@@ -218,7 +218,7 @@ tbody tr:hover { background:#211b14 }
   .topology .metric small { font-size:12px }
   .brand { gap:7px }
   .brand b { font-size:14px; letter-spacing:.065em; white-space:normal }
-  .tab { font-size:13px; gap:4px }
+  .tab { font-size:13px; gap:4px; padding:0 3px }
   .tab svg { width:14px }
   .transport { font-size:10px }
   .player span,.event b svg { display:none }
@@ -236,4 +236,9 @@ tbody tr:hover { background:#211b14 }
   footer { font-size:9px }
   footer span:last-child { text-align:right }
   .boot { flex-direction:column }
+}
+@media(max-width:380px) {
+  .tab svg { display:none }
+  .player time { font-size:10px }
+  .player button,.player select { padding-inline:5px }
 }
