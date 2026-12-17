@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Activity, ArrowRight, Bug, ChevronDown, Cpu, Crosshair, ListFilter, ShieldCheck, Terminal, Timer as Watch, TriangleAlert, Wrench, type LucideIcon } from 'lucide-react';
+import { Activity, ArrowRight, Bug, ChevronDown, Cpu, ListFilter, ShieldCheck, Terminal, Timer as Watch, TriangleAlert, Wrench, type LucideIcon } from 'lucide-react';
 import { Timer } from './Art.js';
 import { AgentGraph } from './AgentGraph.js';
 import { historicalDraft, pad, startOf, utc, type Frame } from './playback.js';
@@ -31,10 +31,10 @@ export function stateLabel({ frame:f, offline, stale }:View) {
   return f.status === 'playback' ? 'Standby' : 'Stand down';
 }
 export function Topology({ view, omega=false }:{ view:View; omega?:boolean }) {
-  return <Panel title={omega ? 'Worker topology' : 'Mission topology'} icon={Crosshair} extra={<span className="tag">Read only</span>} styleName="topology">
+  return <section className="panel topology">
     <AgentGraph view={view}/>
     {!omega && <Stats frame={view.frame}/>}
-  </Panel>;
+  </section>;
 }
 
 export function ShiftClock({ frame, run } :View) {

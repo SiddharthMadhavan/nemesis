@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Cpu, Maximize2, Minus, Plus, Radar, RotateCcw, Scale, Target, Wrench } from 'lucide-react';
+import { Cpu, Maximize2, Minus, Network, Plus, Radar, RotateCcw, Scale, Target, Wrench } from 'lucide-react';
 import type { View } from './instruments.js';
 import { arrivals, divisions, fit, network, wire, workerNode, zoomAt,
   type Agent, type Camera, type Circuit, type Division, type Point, type Positions } from './network.js';
@@ -128,14 +128,15 @@ export function AgentGraph({ view }:{ view:View }) {
   }
   const slots = team ? Math.max(team.limits.red,team.limits.blue) : 0;
   return <div className={`agent-graph${compact ? ' compact' : ''}`}>
-    <div className="map-tools">
-      <span>{nodes.length} nodes</span>
+    <header className="map-tools">
+      <Network size={18}/><h2>Agent network</h2>
+      <span>{nodes.length} nodes · Read only</span>
       <button aria-label="Zoom out" title="Zoom out" onClick={() => zoom(.8)}><Minus/></button>
       <output aria-label="Graph zoom">{Math.round(camera.zoom*100)}%</output>
       <button aria-label="Zoom in" title="Zoom in" onClick={() => zoom(1.25)}><Plus/></button>
       <button aria-label="Fit to view" title="Fit to view" onClick={() => move(undefined)}><Maximize2/>Fit</button>
       <button aria-label="Reset layout" title="Reset layout" onClick={reset}><RotateCcw/>Reset</button>
-    </div>
+    </header>
     <div ref={surface} className="map-surface" role="group" aria-label="Read-only agent network" style={{
       minHeight:compact ? 212+slots*69 : undefined,
       backgroundPosition:`${camera.x}px ${camera.y}px`,backgroundSize:`${32*camera.zoom}px ${32*camera.zoom}px` }}>

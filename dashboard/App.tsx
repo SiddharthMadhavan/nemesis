@@ -101,10 +101,10 @@ export function Console({ run, example, offline, select, ids }:ConsoleProps) {
     </header>
     <nav aria-label="Stations">{stations.map(([title,Icon],i) => <button key={title} className={`tab tab-${i}`} aria-pressed={station === i} onClick={() => setStation(i)}>
       <Icon size={19}/>{title}<span>{pad(i+1)}</span></button>)}</nav>
-    <div className="transport"><div className="run-state"><i/>{frame.status}<em>/</em>{run.mode}<em>/</em>{new Date(run.started).toISOString().slice(0,10)}</div>
+    <div className="transport"><div className="run-state"><strong>{frame.status}</strong><em>/</em>{run.mode}<em>/</em>{new Date(run.started).toISOString().slice(0,10)}</div>
       {running ? <span>{live.stale ? 'Stale dispatch · last recorded time' : 'Dispatch snapshot · no heartbeat'}</span> :
-        <div className="player"><button aria-label="Rewind" onClick={() => { scrub(0); play(false); }}><RotateCcw/></button>
-          <button onClick={toggle} disabled={!total} aria-label={playing ? 'Pause' : 'Play'}>{playing ? <Pause/> : <Play/>}</button>
+        <div className="player"><button title="Rewind" aria-label="Rewind" onClick={() => { scrub(0); play(false); }}><RotateCcw/></button>
+          <button title={playing ? 'Pause' : 'Play'} onClick={toggle} disabled={!total} aria-label={playing ? 'Pause' : 'Play'}>{playing ? <Pause/> : <Play/>}</button>
           <span>Playback</span><input aria-label="Playback position" type="range" min={0} step={1} max={total} value={Math.floor(elapsed)} onChange={e => scrub(Number(e.target.value))}/>
           <time>{clock(elapsed)} / {clock(total)}</time><select aria-label="Playback speed" value={speed} onChange={e => setSpeed(Number(e.target.value))}>
             {[1,5,20,60,300].map(n => <option key={n} value={n}>{n}×</option>)}</select></div>}
