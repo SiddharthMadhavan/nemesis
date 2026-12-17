@@ -54,6 +54,7 @@ async function execute(api:Runtime, options:Options, scenario:Scenario, arm:Arm,
   const finished = api.now();
   const row:Observation = { ...plan, ...signals, reproduced:proof.reproduced, improved, scenario:scenario.name,
     policy:arm.policy, trialId, elapsedMs:Math.max(0,finished - pending.started), finished,
+    omega:{ journaled:result.omega.journaled, replayed:result.omega.replayed, total:result.omega.total },
     before:count(arm.checks), after:count(checks), candidate:result.candidate, snapshot:proof.score?.digest ?? null };
   return { files, checks, row };
 }

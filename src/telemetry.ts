@@ -36,6 +36,8 @@ export function metrics(proof: Proof, before: boolean[], live: boolean) {
 export type Observation = Trial & ReturnType<typeof metrics> & {
   scenario: string; policy: Policy; trialId: string; elapsedMs: number; finished: number;
   before: number; after: number; candidate: string | null; snapshot: string | null;
+  // Older journaled outcomes predate these optional public counters.
+  omega?: Pick<Awaited<ReturnType<typeof runProjectShift>>['omega'], 'journaled' | 'replayed' | 'total'>;
 };
 
 export function summarize(rows: Observation[]) {
