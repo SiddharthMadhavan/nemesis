@@ -1,5 +1,4 @@
 import { ArrowRight, ChartSpline, Cpu, ExternalLink, FlaskConical, GitBranch, History, Layers, Radar, ShieldCheck, Target, Wrench } from 'lucide-react';
-import { Unit } from './Art.js';
 import { Correctness, FeedPanel, Gate, Meter, Metric, Panel, ShiftClock, Stats, Topology, stateLabel, type View } from './instruments.js';
 import { clock, historicalDraft, pad, rewards, startOf, sum, utc, type Frame } from './playback.js';
 import type { Row } from './schema.js';
@@ -88,7 +87,7 @@ export function Command({ view, red }:{ view:View; red:boolean }) {
   const usage = rows.map(t => red ? t.redUsage : t.blueUsage);
   return <div className="stack"><div className="two">
     <Panel title={`${role} command`} icon={red ? Radar : Wrench} styleName={role} extra={<span className="tag">{stateLabel(view)}</span>}>
-      <div className="portrait"><Unit red={red}/><div><small>{f.active ? 'Selected' : 'Last'} strategy</small><h3>{f.active?.plan[role] ?? f.last?.[role] ?? '—'}</h3>
+      <div className="strategy-summary">{red ? <Radar size={68}/> : <Wrench size={68}/>}<div><small>{f.active ? 'Selected' : 'Last'} strategy</small><h3>{f.active?.plan[role] ?? f.last?.[role] ?? '—'}</h3>
         <b>{f.arm?.scenario ?? '—'} / {f.arm?.policy ?? '—'}</b><p>{red ? 'Reward: matching failure twice' : 'Reward: gain after reproduction'}</p></div></div>
       <div className="stats"><Metric label="Rewards" value={`${r.wins}/${r.attempts}`}/><Metric label="Win rate" value={r.rate}/>
         <Metric label={red ? 'False positives' : 'Proposed'} value={pad(rows.filter(t => red ? t.falsePositive : t.candidate).length)}/></div>

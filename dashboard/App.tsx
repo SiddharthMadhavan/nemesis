@@ -55,6 +55,11 @@ export function Console({ run, example, offline, select, ids }:ConsoleProps) {
   const [station,setStation] = useState(0);
   const [now,setNow] = useState(Date.now);
   const [cursor,seek] = useState<number | null>(null);
+  const [seekRevision,markSeek] = useState(0);
+  function scrub(ms:number) {
+    markSeek(n => n+1);
+    seek(ms);
+  }
   const [speed,setSpeed] = useState(20);
   const [playing,play] = useState(false);
   const total = duration(run);
@@ -80,11 +85,11 @@ export function Console({ run, example, offline, select, ids }:ConsoleProps) {
   const live = liveTime(run,now);
   const elapsed = running ? live.elapsed : cursor ?? total;
   const frame = frameAt(run,elapsed);
-  const view:View = { run, frame, stale:live.stale, offline, demo:example, playing };
+  const view:View = { run, frame, stale:live.stale, offline, demo:example, playing, seekRevision };
   const Screen = stations[station][2];
   const source = example ? 'Demo' : !running ? 'Historical' : offline || live.stale ? 'Last known' : 'Live snapshot';
   function toggle() {
-    if (elapsed >= total) seek(0);
+    if (elapsed >= total) scrub(0);
     play(!playing);
   }
   return <main>
@@ -98,9 +103,9 @@ export function Console({ run, example, offline, select, ids }:ConsoleProps) {
       <Icon size={19}/>{title}<span>{pad(i+1)}</span></button>)}</nav>
     <div className="transport"><div className="run-state"><i/>{frame.status}<em>/</em>{run.mode}<em>/</em>{new Date(run.started).toISOString().slice(0,10)}</div>
       {running ? <span>{live.stale ? 'Stale dispatch · last recorded time' : 'Dispatch snapshot · no heartbeat'}</span> :
-        <div className="player"><button aria-label="Rewind" onClick={() => { seek(0); play(false); }}><RotateCcw/></button>
+        <div className="player"><button aria-label="Rewind" onClick={() => { scrub(0); play(false); }}><RotateCcw/></button>
           <button onClick={toggle} disabled={!total} aria-label={playing ? 'Pause' : 'Play'}>{playing ? <Pause/> : <Play/>}</button>
-          <span>Playback</span><input aria-label="Playback position" type="range" min={0} step={1} max={total} value={Math.floor(elapsed)} onChange={e => seek(Number(e.target.value))}/>
+          <span>Playback</span><input aria-label="Playback position" type="range" min={0} step={1} max={total} value={Math.floor(elapsed)} onChange={e => scrub(Number(e.target.value))}/>
           <time>{clock(elapsed)} / {clock(total)}</time><select aria-label="Playback speed" value={speed} onChange={e => setSpeed(Number(e.target.value))}>
             {[1,5,20,60,300].map(n => <option key={n} value={n}>{n}×</option>)}</select></div>}
     </div>

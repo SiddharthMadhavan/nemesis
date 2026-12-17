@@ -1,11 +1,12 @@
 import { useState, type ReactNode } from 'react';
 import { Activity, ArrowRight, Bug, ChevronDown, Cpu, Crosshair, ListFilter, ShieldCheck, Terminal, Timer as Watch, TriangleAlert, Wrench, type LucideIcon } from 'lucide-react';
-import { Globe, Timer, Unit } from './Art.js';
+import { Timer } from './Art.js';
+import { AgentGraph } from './AgentGraph.js';
 import { historicalDraft, pad, startOf, utc, type Frame } from './playback.js';
 import type { Run } from './schema.js';
-import { transmitting, workerEvents, Workers } from './Workers.js';
+import { workerEvents } from './Workers.js';
 
-export type View = { run:Run; frame:Frame; stale:boolean; offline:boolean; demo:boolean; playing?:boolean };
+export type View = { run:Run; frame:Frame; stale:boolean; offline:boolean; demo:boolean; playing?:boolean; seekRevision?:number };
 export function Panel({ title, icon:Icon, extra, children, styleName = '' }:{ title:string; icon:LucideIcon; extra?:ReactNode; children:ReactNode; styleName?:string }) {
   return <section className={`panel ${styleName}`}><header><Icon size={18}/><h2>{title}</h2><span className="rule"/>{extra}</header>{children}</section>;
 }
@@ -29,29 +30,9 @@ export function stateLabel({ frame:f, offline, stale }:View) {
   if (f.status === 'human-review') return 'Review';
   return f.status === 'playback' ? 'Standby' : 'Stand down';
 }
-function Manager({ view, red }:{ view:View; red:boolean }) {
-  const { active, last, team } = view.frame;
-  const role = red ? 'red' : 'blue';
-  return <div className={`agent ${role}`}>
-    <span className="unit-code">{red ? 'R–01' : 'B–02'} / {red ? 'Discovery' : 'Repair'}</span>
-    <Unit red={red}/><h3>{red ? 'Red' : 'Blue'} Shift Manager</h3>
-    <b>{team ? `Cap / ${team.limits[role]}` : active?.plan[role] ?? last?.[role] ?? '—'}</b><span className="state"><i/>{stateLabel(view)}</span>
-  </div>;
-}
 export function Topology({ view, omega=false }:{ view:View; omega?:boolean }) {
-  return <Panel title={omega ? 'Worker topology' : 'Mission topology'} icon={Crosshair} extra={<span className="tag">Ω &nbsp; Omega core</span>} styleName="topology">
-    <div className="plot">
-      <svg className="links" viewBox="0 0 800 320" preserveAspectRatio="none" aria-hidden="true">
-        {['red','blue'].map((color,i) => <g key={color} className={color} transform={i ? 'translate(800 0) scale(-1 1)' : ''} fill="none" stroke="currentColor">
-          <path d="M151 116H206L255 165H330M180 116V86L200 66H280M196 135H214L242 163V201L260 219H296" strokeOpacity=".5"/>
-          {view.frame.team?.workers.some(w => w.role === color && transmitting(view,w)) &&
-            <path d="M151 116H206L255 165H330" strokeDasharray="12 9" strokeWidth="2" className="flow"/>}
-          <circle cx="205" cy="116" r="4"/><path d="M195 86h42M202 91h34M220 96h16"/>
-        </g>)}
-      </svg>
-      <Manager view={view} red/><div className="world"><Globe/><span>Ω &nbsp; Coordinator</span></div><Manager view={view} red={false}/>
-    </div>
-    {view.frame.team && <div className="worker-grid"><Workers view={view} role="red"/><Workers view={view} role="blue"/></div>}
+  return <Panel title={omega ? 'Worker topology' : 'Mission topology'} icon={Crosshair} extra={<span className="tag">Read only</span>} styleName="topology">
+    <AgentGraph view={view}/>
     {!omega && <Stats frame={view.frame}/>}
   </Panel>;
 }

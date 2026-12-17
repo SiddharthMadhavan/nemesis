@@ -31,13 +31,17 @@ export function workerEvents(w:WorkerRecord) {
   return events;
 }
 
-function WorkerLog({ worker:w, view }:{ worker:WorkerRecord; view:View }) {
+export function workerDuration(view:View,w:WorkerRecord) {
   const end = w.finished ?? w.retired ?? view.run.started + view.frame.elapsed;
   const ms = w.dispatched === undefined ? undefined : Math.max(0,Math.floor(end - w.dispatched));
+  return `${w.finished === undefined ? 'Since dispatch' : 'Duration'} · ${ms === undefined ? 'Unavailable' : `${clock(ms)}.${String(ms % 1000).padStart(3,'0')}`}`;
+}
+
+function WorkerLog({ worker:w, view }:{ worker:WorkerRecord; view:View }) {
   return <div className="worker-log">
     <code>{w.id}</code>
     {workerEvents(w).map(e => <div key={e.text}><time>{utc(e.at)} UTC</time> {e.text}</div>)}
-    <div>{w.finished === undefined ? 'Since dispatch' : 'Duration'} · {ms === undefined ? '—' : `${clock(ms)}.${String(ms % 1000).padStart(3,'0')}`}</div>
+    <div>{workerDuration(view,w)}</div>
   </div>;
 }
 
