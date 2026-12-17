@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Cpu, Maximize2, Minus, Network, Plus, Radar, RotateCcw, Scale, Target, Wrench } from 'lucide-react';
 import type { View } from './instruments.js';
 import { arrivals, divisions, fit, network, wire, workerNode, zoomAt,
@@ -53,20 +53,25 @@ function Vertex({ node, inspect, toggle, collapsed, selected, view }:{ node:Agen
 }
 
 type Drag = { pointer:number; start:Point; origin:Point; id?:string; camera:Camera; moved:boolean };
-function useSurface(nodes:Agent[], camera:Camera, move:(p:Camera) => void, locate:(id:string,p:Point) => void) {
+export function useSurface(nodes:Agent[], camera:Camera, move:(p:Camera) => void, locate:(id:string,p:Point) => void) {
   const ref = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
+  const current = useRef({ nodes,camera,move,locate });
+  useLayoutEffect(() => { current.current = { nodes,camera,move,locate }; });
   useEffect(() => {
     const el = ref.current!;
     const listeners = new AbortController();
     const signal = listeners.signal;
     el.addEventListener('wheel',e => {
+      if (e.target instanceof Element && e.target.closest('.inspector')) return;
       e.preventDefault();
+      const { camera,move } = current.current;
       const box = el.getBoundingClientRect();
       move(zoomAt(camera,{ x:e.clientX-box.left, y:e.clientY-box.top },e.deltaY < 0 ? 1.12 : 1/1.12));
     },{ passive:false,signal });
     el.addEventListener('pointerdown',e => {
-      if (!e.isPrimary || e.button !== 0 || !(e.target instanceof Element) || e.target.closest('.fold')) return;
+      if (!e.isPrimary || e.button !== 0 || !(e.target instanceof Element) || e.target.closest('.fold,.inspector')) return;
+      const { nodes,camera } = current.current;
       const id = e.target.closest<HTMLElement>('[data-agent]')?.dataset.agent;
       const node = nodes.find(n => n.id === id);
       drag.current = { pointer:e.pointerId, start:{ x:e.clientX,y:e.clientY }, origin:node ?? camera, id:node?.id, camera, moved:false };
@@ -80,6 +85,7 @@ function useSurface(nodes:Agent[], camera:Camera, move:(p:Camera) => void, locat
       if (!d.moved && Math.hypot(dx,dy) < 4) return;
       d.moved = true;
       el.setPointerCapture(e.pointerId);
+      const { move,locate } = current.current;
       if (d.id) locate(d.id,{ x:d.origin.x+dx/d.camera.zoom,y:d.origin.y+dy/d.camera.zoom });
       else move({ ...d.camera, x:d.origin.x+dx,y:d.origin.y+dy });
     },{ signal });
@@ -87,7 +93,7 @@ function useSurface(nodes:Agent[], camera:Camera, move:(p:Camera) => void, locat
     el.addEventListener('pointerup',finish,{ signal });
     el.addEventListener('pointercancel',finish,{ signal });
     return () => listeners.abort();
-  },[camera,nodes,move,locate]);
+  },[]);
   return ref;
 }
 

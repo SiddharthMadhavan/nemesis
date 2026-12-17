@@ -107,7 +107,8 @@ export function Console({ run, example, offline, select, ids }:ConsoleProps) {
     if (elapsed >= total) scrub(0);
     play(!playing);
   }
-  return <main className={crt.enabled ? 'crt' : ''}>
+  const tactical = station === 0;
+  return <main className={`${crt.enabled ? 'crt' : ''}${tactical ? ' tactical' : ''}`}>
     <header className="mast"><div className="brand"><Mark/><h1>Nemesis</h1><i aria-hidden="true">{'//'}</i><b>Night shift control</b></div>
       <button className="switch" aria-label="CRT effects" aria-pressed={crt.enabled} onClick={crt.toggle}>
         <span aria-hidden="true"/> CRT {crt.enabled ? 'On' : 'Off'}
@@ -117,7 +118,10 @@ export function Console({ run, example, offline, select, ids }:ConsoleProps) {
           {ids.map(id => <option key={id}>{id}</option>)}<option value=":demo">Training demo</option><option value=":teams">Team demo</option></select><ChevronDown size={16}/></label>
         <Signal size={21} className={offline ? 'red' : 'green'} aria-label={offline ? 'Disconnected' : 'API connected'}/></div>
     </header>
-    <nav aria-label="Stations">{stations.map(([title,Icon],i) => <button key={title} className={`tab tab-${i}`} aria-pressed={station === i} onClick={() => setStation(i)}>
+    <nav aria-label="Stations">{tactical ? <label className="station-picker">
+      <select aria-label="Station" value={station} onChange={e => setStation(Number(e.target.value))}>
+        {stations.map(([title],i) => <option value={i} key={title}>{title}</option>)}
+      </select><ChevronDown size={15}/></label> : stations.map(([title,Icon],i) => <button key={title} className={`tab tab-${i}`} aria-pressed={station === i} onClick={() => setStation(i)}>
       <Icon size={19}/>{title}<span>{pad(i+1)}</span></button>)}</nav>
     <div className="transport"><div className="run-state"><strong>{frame.status}</strong><em>/</em>{run.mode}<em>/</em>{new Date(run.started).toISOString().slice(0,10)}</div>
       {running ? <span>{live.stale ? 'Stale dispatch · last recorded time' : 'Dispatch snapshot · no heartbeat'}</span> :

@@ -1,12 +1,25 @@
 import { ArrowRight, ChartSpline, Cpu, ExternalLink, FlaskConical, GitBranch, History, Layers, Radar, ShieldCheck, Target, Wrench } from 'lucide-react';
-import { Correctness, FeedPanel, Gate, Meter, Metric, Panel, ShiftClock, Stats, Topology, stateLabel, type View } from './instruments.js';
+import { FeedPanel, Gate, Meter, Metric, Panel, Stats, Topology, stateLabel, type View } from './instruments.js';
+import { CommandMap } from './CommandMap.js';
+import { Timer } from './Art.js';
 import { clock, historicalDraft, pad, rewards, startOf, sum, utc, type Frame } from './playback.js';
 import type { Row } from './schema.js';
 import type { WorkerRecord } from '../src/team-telemetry.js';
 import { Workers } from './Workers.js';
 
 export function Control(view:View) {
-  return <div className="control"><Topology view={view}/><aside><ShiftClock {...view}/><Correctness {...view}/><Gate {...view}/></aside><FeedPanel view={view}/></div>;
+  const { frame,run } = view;
+  const arm = frame.arm;
+  return <div className="shift">
+    <CommandMap view={view}/>
+    <div className="elapsed"><small>Shift elapsed / 6h</small><Timer ms={frame.elapsed}/></div>
+    <div className="operations"><Stats frame={frame}/>
+      <div className="checks">{arm ? <><small>{arm.scenario} · {arm.policy}</small>
+        <span>Checks {arm.initial} → <b className="green">{arm.passed}/16</b></span></> : 'No benchmark baseline recorded.'}</div>
+      <div className="cloud"><small>SonarQube</small>{run.cloud.replace('-', ' ')}</div>
+    </div>
+    <FeedPanel view={view}/>
+  </div>;
 }
 
 function Trials({ frame, red=false }:{ frame:Frame; red?:boolean }) {
