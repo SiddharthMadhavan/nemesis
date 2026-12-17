@@ -69,6 +69,12 @@ export class Endurance {
       if (w.retired !== undefined) this.append('retire',w.id,w.retired,{decision:w.decision,outcome:w.outcome},policy);
     }
   }
+  transfer(policy:Policy,producer:string,revision:string,queued:number) {
+    this.append('queued',producer,queued,{revision},policy);
+  }
+  consume(policy:Policy,producer:string,consumer:string,revision:string,at:number) {
+    this.append('consume',consumer,at,{producer,revision},policy);
+  }
   outcome(row:Observation) {
     const { scenario,before,after,improved,reproduced,regressions,review,candidate,snapshot,omega } = row;
     this.append('outcome',row.trialId,row.finished,{scenario,before,after,improved,reproduced,regressions,review,candidate,snapshot,omega},row.policy);
