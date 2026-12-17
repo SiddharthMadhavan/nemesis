@@ -7,6 +7,8 @@
     "smoke": "tsx scripts/shift.ts --smoke",
     "shift": "tsx scripts/shift.ts",
     "project": "tsx scripts/project.ts",
+    "build": "vite build dashboard",
+    "dashboard": "npm run build && tsx scripts/dashboard.ts",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
     "coverage": "c8 --all --extension .ts --reporter=text --reporter=lcovonly npm test",
@@ -24,12 +26,23 @@
     "zod": "4.6.7"
   },
   "overrides": {
-    "test-exclude": { "glob": "15.0.5", "minimatch": "11.0.13" }
+    "test-exclude": {
+      "glob": "15.0.5",
+      "minimatch": "11.0.13"
+    }
   },
   "devDependencies": {
+    "@fontsource/barlow-condensed": "^5.3.1",
+    "@fontsource/ibm-plex-mono": "^5.3.2",
     "@types/node": "^22.15.21",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
     "c8": "12.0.0",
+    "lucide-react": "^1.94.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "tsx": "^4.19.4",
-    "typescript": "^5.8.3"
+    "typescript": "^5.8.3",
+    "vite": "^7.3.8"
   }
 }

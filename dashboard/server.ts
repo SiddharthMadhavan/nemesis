@@ -43,7 +43,7 @@ export function dashboardServer(directory:string, assets:string) {
     response.setHeader('Cache-Control', 'no-store');
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
-    response.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'");
+    response.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'");
     const host = `127.0.0.1:${request.socket.localPort}`;
     if (request.headers.host !== host || (request.headers.origin && request.headers.origin !== `http://${host}`) ||
         request.headers['sec-fetch-site'] === 'cross-site') return fail(response, 403);
