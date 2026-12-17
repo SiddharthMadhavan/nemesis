@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { Cpu, Maximize2, Minus, Plus, Radar, RotateCcw, Scale, Target, Wrench } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Cpu, Maximize2, Minus, Network, Plus, Radar, RotateCcw, Scale, Target, Wrench } from 'lucide-react';
 import type { View } from './instruments.js';
 import { arrivals, divisions, fit, network, wire, workerNode, zoomAt,
   type Agent, type Camera, type Circuit, type Division, type Point, type Positions } from './network.js';
@@ -53,20 +53,25 @@ function Vertex({ node, inspect, toggle, collapsed, selected, view }:{ node:Agen
 }
 
 type Drag = { pointer:number; start:Point; origin:Point; id?:string; camera:Camera; moved:boolean };
-function useSurface(nodes:Agent[], camera:Camera, move:(p:Camera) => void, locate:(id:string,p:Point) => void) {
+export function useSurface(nodes:Agent[], camera:Camera, move:(p:Camera) => void, locate:(id:string,p:Point) => void) {
   const ref = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
+  const current = useRef({ nodes,camera,move,locate });
+  useLayoutEffect(() => { current.current = { nodes,camera,move,locate }; });
   useEffect(() => {
     const el = ref.current!;
     const listeners = new AbortController();
     const signal = listeners.signal;
     el.addEventListener('wheel',e => {
+      if (e.target instanceof Element && e.target.closest('.inspector')) return;
       e.preventDefault();
+      const { camera,move } = current.current;
       const box = el.getBoundingClientRect();
       move(zoomAt(camera,{ x:e.clientX-box.left, y:e.clientY-box.top },e.deltaY < 0 ? 1.12 : 1/1.12));
     },{ passive:false,signal });
     el.addEventListener('pointerdown',e => {
-      if (!e.isPrimary || e.button !== 0 || !(e.target instanceof Element) || e.target.closest('.fold')) return;
+      if (!e.isPrimary || e.button !== 0 || !(e.target instanceof Element) || e.target.closest('.fold,.inspector')) return;
+      const { nodes,camera } = current.current;
       const id = e.target.closest<HTMLElement>('[data-agent]')?.dataset.agent;
       const node = nodes.find(n => n.id === id);
       drag.current = { pointer:e.pointerId, start:{ x:e.clientX,y:e.clientY }, origin:node ?? camera, id:node?.id, camera, moved:false };
@@ -80,6 +85,7 @@ function useSurface(nodes:Agent[], camera:Camera, move:(p:Camera) => void, locat
       if (!d.moved && Math.hypot(dx,dy) < 4) return;
       d.moved = true;
       el.setPointerCapture(e.pointerId);
+      const { move,locate } = current.current;
       if (d.id) locate(d.id,{ x:d.origin.x+dx/d.camera.zoom,y:d.origin.y+dy/d.camera.zoom });
       else move({ ...d.camera, x:d.origin.x+dx,y:d.origin.y+dy });
     },{ signal });
@@ -87,7 +93,7 @@ function useSurface(nodes:Agent[], camera:Camera, move:(p:Camera) => void, locat
     el.addEventListener('pointerup',finish,{ signal });
     el.addEventListener('pointercancel',finish,{ signal });
     return () => listeners.abort();
-  },[camera,nodes,move,locate]);
+  },[]);
   return ref;
 }
 
@@ -98,7 +104,7 @@ export function AgentGraph({ view }:{ view:View }) {
   const [viewport,move] = useState<Camera>();
   const [size,resize] = useState({ width:870,height:375 });
   const signals = useReturns(view);
-  const compact = size.width < 590;
+  const compact = size.width < 540;
   const { nodes,edges } = network(view,positions,folded,signals,compact);
   const team = view.frame.team;
   const archived = team?.workers.find(w => w.id === selected && w.retired !== undefined);
@@ -109,9 +115,14 @@ export function AgentGraph({ view }:{ view:View }) {
     setPositions(old => ({ ...old,[id]:p }));
   });
   useEffect(() => {
+    let previousWidth = 0;
     const observer = new ResizeObserver(([entry]) => {
       const { width,height } = entry.contentRect;
-      if (width > 50 && height > 50) resize({ width,height });
+      if (width <= 50 || height <= 50) return;
+      // Docking the inspector changes the viewport, not the user's node positions.
+      if (width !== previousWidth) move(undefined);
+      previousWidth = width;
+      resize({ width,height });
     });
     observer.observe(surface.current!);
     return () => observer.disconnect();
@@ -128,14 +139,15 @@ export function AgentGraph({ view }:{ view:View }) {
   }
   const slots = team ? Math.max(team.limits.red,team.limits.blue) : 0;
   return <div className={`agent-graph${compact ? ' compact' : ''}`}>
-    <div className="map-tools">
-      <span>{nodes.length} nodes</span>
+    <header className="map-tools">
+      <Network size={18}/><h2>Agent network</h2>
+      <span>{nodes.length} nodes · Read only</span>
       <button aria-label="Zoom out" title="Zoom out" onClick={() => zoom(.8)}><Minus/></button>
       <output aria-label="Graph zoom">{Math.round(camera.zoom*100)}%</output>
       <button aria-label="Zoom in" title="Zoom in" onClick={() => zoom(1.25)}><Plus/></button>
       <button aria-label="Fit to view" title="Fit to view" onClick={() => move(undefined)}><Maximize2/>Fit</button>
       <button aria-label="Reset layout" title="Reset layout" onClick={reset}><RotateCcw/>Reset</button>
-    </div>
+    </header>
     <div ref={surface} className="map-surface" role="group" aria-label="Read-only agent network" style={{
       minHeight:compact ? 212+slots*69 : undefined,
       backgroundPosition:`${camera.x}px ${camera.y}px`,backgroundSize:`${32*camera.zoom}px ${32*camera.zoom}px` }}>

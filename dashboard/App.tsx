@@ -50,8 +50,23 @@ export function App() {
       {feed.offline && <button onClick={() => feed.select(':demo')}>Open demo</button>}</div>;
 }
 
+const crtKey = 'nemesis.crt';
+function useCrt() {
+  const [enabled,setEnabled] = useState(() => {
+    try { return globalThis.window?.localStorage.getItem(crtKey) !== 'off'; }
+    catch { return true; }
+  });
+  function toggle() {
+    setEnabled(!enabled);
+    try { window.localStorage.setItem(crtKey,enabled ? 'off' : 'on'); }
+    catch { /* Storage is optional in restricted browser profiles. */ }
+  }
+  return { enabled,toggle };
+}
+
 type ConsoleProps = ReturnType<typeof useFeed> & { run:Run };
 export function Console({ run, example, offline, select, ids }:ConsoleProps) {
+  const crt = useCrt();
   const [station,setStation] = useState(0);
   const [now,setNow] = useState(Date.now);
   const [cursor,seek] = useState<number | null>(null);
@@ -92,25 +107,32 @@ export function Console({ run, example, offline, select, ids }:ConsoleProps) {
     if (elapsed >= total) scrub(0);
     play(!playing);
   }
-  return <main>
+  const tactical = station === 0;
+  return <main className={`${crt.enabled ? 'crt' : ''}${tactical ? ' tactical' : ''}`}>
     <header className="mast"><div className="brand"><Mark/><h1>Nemesis</h1><i aria-hidden="true">{'//'}</i><b>Night shift control</b></div>
+      <button className="switch" aria-label="CRT effects" aria-pressed={crt.enabled} onClick={crt.toggle}>
+        <span aria-hidden="true"/> CRT {crt.enabled ? 'On' : 'Off'}
+      </button>
       <div className="source"><span className={`badge ${source === 'Live snapshot' ? 'green' : ''}`}>{running ? <Radio/> : <History/>}{source}</span>
         <label className="picker"><select aria-label="Run" value={example ? (run.team ? ':teams' : ':demo') : run.id} onChange={e => select(e.target.value)}>
           {ids.map(id => <option key={id}>{id}</option>)}<option value=":demo">Training demo</option><option value=":teams">Team demo</option></select><ChevronDown size={16}/></label>
         <Signal size={21} className={offline ? 'red' : 'green'} aria-label={offline ? 'Disconnected' : 'API connected'}/></div>
     </header>
-    <nav aria-label="Stations">{stations.map(([title,Icon],i) => <button key={title} className={`tab tab-${i}`} aria-pressed={station === i} onClick={() => setStation(i)}>
+    <nav aria-label="Stations">{tactical ? <label className="station-picker">
+      <select aria-label="Station" value={station} onChange={e => setStation(Number(e.target.value))}>
+        {stations.map(([title],i) => <option value={i} key={title}>{title}</option>)}
+      </select><ChevronDown size={15}/></label> : stations.map(([title,Icon],i) => <button key={title} className={`tab tab-${i}`} aria-pressed={station === i} onClick={() => setStation(i)}>
       <Icon size={19}/>{title}<span>{pad(i+1)}</span></button>)}</nav>
-    <div className="transport"><div className="run-state"><i/>{frame.status}<em>/</em>{run.mode}<em>/</em>{new Date(run.started).toISOString().slice(0,10)}</div>
+    <div className="transport"><div className="run-state"><strong>{frame.status}</strong><em>/</em>{run.mode}<em>/</em>{new Date(run.started).toISOString().slice(0,10)}</div>
       {running ? <span>{live.stale ? 'Stale dispatch · last recorded time' : 'Dispatch snapshot · no heartbeat'}</span> :
-        <div className="player"><button aria-label="Rewind" onClick={() => { scrub(0); play(false); }}><RotateCcw/></button>
-          <button onClick={toggle} disabled={!total} aria-label={playing ? 'Pause' : 'Play'}>{playing ? <Pause/> : <Play/>}</button>
+        <div className="player"><button title="Rewind" aria-label="Rewind" onClick={() => { scrub(0); play(false); }}><RotateCcw/></button>
+          <button title={playing ? 'Pause' : 'Play'} onClick={toggle} disabled={!total} aria-label={playing ? 'Pause' : 'Play'}>{playing ? <Pause/> : <Play/>}</button>
           <span>Playback</span><input aria-label="Playback position" type="range" min={0} step={1} max={total} value={Math.floor(elapsed)} onChange={e => scrub(Number(e.target.value))}/>
           <time>{clock(elapsed)} / {clock(total)}</time><select aria-label="Playback speed" value={speed} onChange={e => setSpeed(Number(e.target.value))}>
             {[1,5,20,60,300].map(n => <option key={n} value={n}>{n}×</option>)}</select></div>}
     </div>
     {offline && <div className="warning" role="status">Telemetry disconnected · retrying automatically · {example ? 'synthetic demo' : 'last available snapshot'}</div>}
-    <Screen {...view}/>
+    <div className="station" key={station}><Screen {...view}/></div>
     <footer><span>Nemesis / {example ? 'Synthetic data' : run.rehearsal ? 'Paired rehearsal' : 'Public portfolio'}</span><div/><span>Read only &nbsp; // &nbsp; Telemetry v{run.version}</span></footer>
   </main>;
 }

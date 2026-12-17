@@ -45,6 +45,9 @@ test('source badge and transport distinguish demo, history, stale and disconnect
   }
   const historical = consoleFor(demo);
   assert.match(historical,/>Historical</);
+  assert.match(historical,/aria-label="CRT effects" aria-pressed="true"/);
+  assert.match(historical,/class="digits"[^>]+aria-label="00:12:15"/);
+  assert.match(historical,/<polygon[^>]+class="unlit"/);
   assert.match(historical,/Playback position/);
   assert.match(consoleFor(demo,true),/>Demo</);
   const first = demo.history[0];

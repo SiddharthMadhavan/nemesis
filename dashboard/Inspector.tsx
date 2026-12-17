@@ -22,7 +22,7 @@ function evaluation(row?:Row) {
   return row.candidate ? 'No retained gain' : 'No candidate';
 }
 
-function details(agent:Agent,view:View):Record<string,string> {
+export function details(agent:Agent,view:View):Record<string,string> {
   const { frame } = view;
   const { role,worker:w } = agent;
   if (w) {
@@ -74,7 +74,7 @@ function recent({ frame,run }:View, agent:Agent) {
   return events.reverse().slice(0,6);
 }
 
-export function Inspector({ agent,view,close }:{ agent:Agent; view:View; close:() => void }) {
+export function Inspector({ agent,view,close,actions }:{ agent:Agent; view:View; close:() => void; actions?:React.ReactNode }) {
   const dismiss = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const previous = document.activeElement;
@@ -92,6 +92,7 @@ export function Inspector({ agent,view,close }:{ agent:Agent; view:View; close:(
     <div className="inspector-bar">Agent inspector<button ref={dismiss} onClick={close} aria-label="Close inspector"><X size={16}/></button></div>
     <div className="inspector-body">
       <small>{view.offline || view.stale ? 'Last known · ' : ''}{agent.status}</small><h3>{agent.title}</h3>
+      {actions}
       <dl>{Object.entries(fields).map(([key,value]) => <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>
       <small>Recent activity</small>
       <ul>{entries.map(({ at,text }) => <li key={`${at}:${text}`}><time>{utc(at)} UTC</time>{text}</li>)}</ul>
