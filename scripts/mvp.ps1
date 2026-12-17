@@ -4,9 +4,16 @@ param(
   [ValidatePattern('^[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}$')][string]$Id = 'demo',
   [switch]$Tirion,
   [switch]$Portfolio,
+  [switch]$Teams,
+  [ValidateRange(1,4)][int]$RedWorkers = 2,
+  [ValidateRange(1,4)][int]$BlueWorkers = 2,
   [switch]$Shift
 )
 $ErrorActionPreference = 'Stop'
+if ($Teams -and !$Portfolio) { throw '-Teams requires -Portfolio' }
+if (!$Teams -and ($PSBoundParameters.ContainsKey('RedWorkers') -or $PSBoundParameters.ContainsKey('BlueWorkers'))) {
+  throw 'Worker limits require -Teams'
+}
 $root = Split-Path $PSScriptRoot
 $testbed = Join-Path (Split-Path $root) 'nemesis-testbed'
 $docker = Join-Path $env:ProgramFiles 'Docker\Docker\resources\bin\docker.exe'
@@ -53,7 +60,9 @@ try {
   node --import tsx scripts/check-isolation.ts $image
   Check 'Guest isolation'
   if ($Portfolio) {
-    node --import tsx scripts/portfolio.ts $Id $image $mode $budget
+    $teamArgs = @()
+    if ($Teams) { $teamArgs = @('teams', $RedWorkers, $BlueWorkers) }
+    node --import tsx scripts/portfolio.ts $Id $image $mode $budget @teamArgs
   } else {
     node --import tsx scripts/demo.ts $Id $image $mode $budget
   }

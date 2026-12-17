@@ -82,7 +82,7 @@ nav { display:grid; grid-template-columns:repeat(6,1fr); border-block:1px solid 
 .agent { width:26%; gap:5px; background:radial-gradient(ellipse closest-side,color-mix(in srgb,currentColor 11%,transparent),transparent) }
 .unit-code { color:currentColor; font-size:10px; letter-spacing:.11em }
 .unit { width:78%; max-width:180px; filter:drop-shadow(0 0 5px color-mix(in srgb,currentColor 18%,transparent)) }
-.agent h3 { font-size:clamp(23px,2.1vw,32px); font-weight:800; letter-spacing:.07em }
+.agent h3 { font-size:clamp(20px,1.85vw,30px); font-weight:800; letter-spacing:.045em; text-wrap:balance }
 .agent b { text-transform:uppercase; color:#dbd7d0; font-size:12px; letter-spacing:.1em }
 .state { margin-top:6px; padding:3px 12px; gap:8px; font-size:14px; border:1px solid color-mix(in srgb,currentColor 50%,transparent); background:color-mix(in srgb,currentColor 8%,transparent); letter-spacing:.1em }
 .world { width:48%; position:absolute; left:26%; top:2%; bottom:4%; justify-content:center; color:var(--amber) }
@@ -91,6 +91,29 @@ nav { display:grid; grid-template-columns:repeat(6,1fr); border-block:1px solid 
 .world span { color:var(--gold); font-size:11px; letter-spacing:.2em; text-transform:uppercase }
 .spin { animation:spin 42s linear infinite }
 .flow { animation:flow 3s linear infinite }
+.worker-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); background:#101112 }
+.workers { position:relative; min-width:0; padding:14px 16px; font-size:12px }
+.worker-grid .workers { border-top:1px solid var(--line) }
+.worker-grid .workers + .workers { border-left:1px solid var(--line) }
+.worker-grid .workers::before { content:''; position:absolute; top:-1px; width:14%; left:19%; border-top:2px solid; box-shadow:0 0 8px currentColor }
+.worker-grid .blue::before { left:67% }
+.workers .pair { margin-bottom:9px; gap:4px }
+.workers .pair span,.workers small { font-size:11px }
+.worker-node { border-left:1px solid color-mix(in srgb,currentColor 42%,transparent); padding:3px 0 3px 28px }
+.worker-node summary { cursor:pointer; list-style:none; display:flex; flex-wrap:wrap; align-items:center; position:relative; gap:3px 10px; padding:8px 24px 8px 10px; background:color-mix(in srgb,currentColor 4%,var(--panel)); border:1px solid color-mix(in srgb,currentColor 28%,transparent) }
+.worker-node summary::-webkit-details-marker { display:none }
+.worker-node summary:hover,.worker-node[open] summary { border-color:currentColor }
+.worker-node summary::after { content:'+'; position:absolute; top:6px; right:8px; font-size:16px }
+.worker-node[open] summary::after { content:'−' }
+.worker-link { position:absolute; width:28px; left:-29px; top:10px }
+.worker-link .flow { animation-duration:2s }
+.worker-node b { text-transform:uppercase; letter-spacing:.04em }
+.worker-node span { color:var(--ink); font-size:11px }
+.worker-node .worker-status { width:100%; color:#c2bcb2; line-height:1.5 }
+.workers select { display:block; margin-top:10px; max-width:100%; color:var(--gold); font-size:11px; padding:4px 0 }
+.worker-log { border:1px solid var(--dim); padding:10px; color:var(--ink); font-size:11px; line-height:1.7; overflow-wrap:anywhere }
+.worker-log code { display:block; color:var(--gold); margin-bottom:5px }
+.worker-log time { color:var(--muted) }
 .stats { display:grid; grid-template-columns:repeat(3,1fr); border-top:1px solid var(--line) }
 .metric { display:flex; align-items:center; justify-content:center; gap:14px; padding:15px 8px; border-right:1px solid var(--line) }
 .metric:last-child { border:0 }
@@ -127,7 +150,7 @@ nav { display:grid; grid-template-columns:repeat(6,1fr); border-block:1px solid 
 .event time,.timeline time { color:var(--muted) }
 .event b { border:1px solid color-mix(in srgb,currentColor 46%,transparent); display:flex; gap:5px; align-items:center; justify-content:center; text-transform:uppercase; width:76px; font-size:11px; padding:1px; background:color-mix(in srgb,currentColor 8%,transparent) }
 .omega { color:var(--gold) }
-.event span { flex:1; color:#d2d1c8 }
+.event span { flex:1; color:#d2d1c8; overflow-wrap:anywhere }
 .event span::first-letter { text-transform:uppercase }
 footer { gap:14px; padding:16px 0; text-transform:uppercase; color:#978c7f; font-size:10px }
 footer div { flex:1; height:7px; background:var(--hatch); color:#35291c }
@@ -217,6 +240,9 @@ tbody tr:hover { background:#211b14 }
   .player span,.unit-code,.event b svg,.state i { display:none }
   .agent { width:28% }
   .agent h3 { font-size:16px }
+  .worker-grid { grid-template-columns:minmax(0,1fr) }
+  .worker-grid .workers + .workers { border-left:0 }
+  .workers { padding:12px }
   .agent b,.world span { font-size:9px; letter-spacing:0 }
   .plot { min-height:215px }
   .world { top:5%; bottom:12% }

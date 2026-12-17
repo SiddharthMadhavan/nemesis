@@ -81,7 +81,7 @@ export async function runPortfolio(options:Options, api:Runtime = runtime) {
     const results: { scenario:string; id:string; policy:Policy; initial:number; passed:number; trials:number }[] = [];
     const dashboard = (status:string, at:number, active?:{ scenario:string; policy:Policy; trialId:string; plan:Plan }, wave:WorkerRecord[] = []) => {
       const data = { version:1, id, mode:live ? 'tirion' : 'offline', rehearsal, status, cloud:'not-submitted',
-        started:start.at, deadline, elapsedMs:Math.max(0,at - start.at), active, results, history, comparison:summarize(history),
+        started:start.at, deadline, elapsedMs:Math.max(0,at - start.at), active, results, history, comparison:summarize(history,team?.workers),
         ...(team && { team:{ limits:team.limits, workers:[...team.workers,...wave] } }) };
       // The dashboard is an observer, never the checkpoint authority.
       try { publishDashboard(directory,id,data); } catch { console.warn('Dashboard snapshot unavailable'); }

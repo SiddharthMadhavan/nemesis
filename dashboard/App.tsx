@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ChevronDown, Cpu, FlaskConical, History, Pause, Play, Radar, Radio, RotateCcw, ShieldCheck, Signal, Target, Wrench } from 'lucide-react';
 import { Mark } from './Art.js';
-import { demo } from './demo.js';
+import { demo, teamDemo } from './demo.js';
 import type { Feed, Run } from './schema.js';
 import { clock, duration, frameAt, liveTime, pad } from './playback.js';
 import { Command, Control, Omega, Quality, Strategy } from './stations.js';
@@ -23,12 +23,12 @@ function useFeed() {
     const controller = new AbortController();
     async function refresh() {
       try {
-        const query = selected && selected !== ':demo' ? `?id=${encodeURIComponent(selected)}` : '';
+        const query = selected && !selected.startsWith(':') ? `?id=${encodeURIComponent(selected)}` : '';
         const response = await fetch(`/api/runs${query}`, { signal:AbortSignal.any([controller.signal,AbortSignal.timeout(5000)]) });
         if (!response.ok) throw Error('Telemetry unavailable');
         const data:Feed = await response.json();
         if (disposed) return;
-        if (selected && selected !== ':demo' && !data.run) throw Error('Run unavailable');
+        if (selected && !selected.startsWith(':') && !data.run) throw Error('Run unavailable');
         setFeed(data);
         setOffline(false);
         if (!selected && data.run) select(data.run.id);
@@ -38,8 +38,8 @@ function useFeed() {
     void refresh();
     return () => { disposed = true; controller.abort(); clearTimeout(timeout); };
   },[selected]);
-  const example = selected === ':demo' || (!selected && feed && !feed.run);
-  const run = example ? demo : feed?.run;
+  const example = selected.startsWith(':') || (!selected && feed && !feed.run);
+  const run = selected === ':teams' ? teamDemo : example ? demo : feed?.run;
   return { run, example:!!example, offline, select, ids:feed?.ids ?? [] };
 }
 
@@ -80,7 +80,7 @@ export function Console({ run, example, offline, select, ids }:ConsoleProps) {
   const live = liveTime(run,now);
   const elapsed = running ? live.elapsed : cursor ?? total;
   const frame = frameAt(run,elapsed);
-  const view:View = { run, frame, stale:live.stale, offline, demo:example };
+  const view:View = { run, frame, stale:live.stale, offline, demo:example, playing };
   const Screen = stations[station][2];
   const source = example ? 'Demo' : !running ? 'Historical' : offline || live.stale ? 'Last known' : 'Live snapshot';
   function toggle() {
@@ -90,8 +90,8 @@ export function Console({ run, example, offline, select, ids }:ConsoleProps) {
   return <main>
     <header className="mast"><div className="brand"><Mark/><h1>Nemesis</h1><i aria-hidden="true">{'//'}</i><b>Night shift control</b></div>
       <div className="source"><span className={`badge ${source === 'Live snapshot' ? 'green' : ''}`}>{running ? <Radio/> : <History/>}{source}</span>
-        <label className="picker"><select aria-label="Run" value={example ? ':demo' : run.id} onChange={e => select(e.target.value)}>
-          {ids.map(id => <option key={id}>{id}</option>)}<option value=":demo">Training demo</option></select><ChevronDown size={16}/></label>
+        <label className="picker"><select aria-label="Run" value={example ? (run.team ? ':teams' : ':demo') : run.id} onChange={e => select(e.target.value)}>
+          {ids.map(id => <option key={id}>{id}</option>)}<option value=":demo">Training demo</option><option value=":teams">Team demo</option></select><ChevronDown size={16}/></label>
         <Signal size={21} className={offline ? 'red' : 'green'} aria-label={offline ? 'Disconnected' : 'API connected'}/></div>
     </header>
     <nav aria-label="Stations">{stations.map(([title,Icon],i) => <button key={title} className={`tab tab-${i}`} aria-pressed={station === i} onClick={() => setStation(i)}>

@@ -47,7 +47,12 @@ function fixture(t:TestContext) {
       const slot = Number(input.shiftId.at(-1));
       const project = workspaces.get(input.authorizedTarget)!;
       calls.push(input.shiftId);
-      if (!flags.standalone) snapshots.push(read());
+      if (!flags.standalone) {
+        const snapshot = read();
+        const assignment = snapshot.team!.workers.find(w => w.id === input.shiftId)!;
+        assert.ok(input.requirements.endsWith(`Assigned module: src/${assignment.module}.ts.`));
+        snapshots.push(snapshot);
+      }
       peak[role] = Math.max(peak[role],++active[role]);
       await delay(slot ? 10 : 20);
       active[role]--;
@@ -194,7 +199,8 @@ test('limits and model caps are enforced across waves, repeated findings earn cr
   for (const n of [-1,0,1.5,5,Infinity]) assert.throws(() => teamLimits.parse({ blue:n }));
   flags.duplicate = true;
   flags.noGain = true;
-  await runPortfolio({ ...options,rehearsal:false,live:true,team:{ red:4,blue:3 } },api);
+  const output = await runPortfolio({ ...options,rehearsal:false,live:true,team:{ red:4,blue:3 } },api);
+  for (const comparison of output.comparison) assert.equal(comparison.red.reduce((n,r) => n+r.wins,0),1);
   const run = read();
   assert.equal(run.status,'exhausted');
   assert.equal(peak.red,4);

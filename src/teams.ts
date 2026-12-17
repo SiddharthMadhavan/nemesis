@@ -142,9 +142,10 @@ async function execute(c:Context, assignment:Allocation, record:WorkerRecord, wo
   if (project.revision !== workspace.revision || canonical(project.sources) !== canonical(arm.files) ||
       project.tests['tests/cart.test.ts'] !== scenario.suite) throw Error('Worker workspace changed');
   const { plan, finding } = assignment;
-  const result = await api.runProjectShift({ ...workers(plan, { history:arm.local },c.live,scenario.cases,scenario.requirements),
+  const requirements = `${scenario.requirements} Assigned module: src/${record.module}.ts.`;
+  const result = await api.runProjectShift({ ...workers(plan, { history:arm.local },c.live,scenario.cases,requirements),
     directory, image, shiftId:record.id, revision:workspace.revision, authorizedTarget:workspace.root,
-    requirements:scenario.requirements, publicDemo:files => api.publicChecks(image,files,undefined,scenario.cases),
+    requirements, publicDemo:files => api.publicChecks(image,files,undefined,scenario.cases),
     publicTask:finding ? { role:'blue', finding, deadline } : { role:'red', deadline } });
   const proof = result.demo!;
   const files = patchedSources(project,proof.patch);
