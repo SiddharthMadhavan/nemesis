@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import type { Attempt } from './contracts.js';
 import type { Trial } from './demo.js';
+import type { WorkerRecord } from './team-telemetry.js';
 import type { runProjectShift } from './project-shift.js';
 import { policies, type Policy } from './strategy.js';
 
@@ -36,13 +37,22 @@ export function metrics(proof: Proof, before: boolean[], live: boolean) {
 export type Observation = Trial & ReturnType<typeof metrics> & {
   scenario: string; policy: Policy; trialId: string; elapsedMs: number; finished: number;
   before: number; after: number; candidate: string | null; snapshot: string | null;
+  // Older journaled outcomes predate these optional public counters.
+  omega?: Pick<Awaited<ReturnType<typeof runProjectShift>>['omega'], 'journaled' | 'replayed' | 'total'>;
 };
 
-export function summarize(rows: Observation[]) {
+export function summarize(rows: Observation[], workers?:WorkerRecord[]) {
   return policies.map(policy => {
     const trials = rows.filter(t => t.policy === policy);
     const usage = trials.flatMap(t => [t.redUsage,t.blueUsage]);
+    const completed = new Set(trials.map(t => t.trialId));
+    const team = workers?.filter(w => completed.has(w.trialId) && w.dispatched !== undefined);
     const rewards = (role: 'red' | 'blue', strategy: string) => {
+      if (team) {
+        const jobs = team.filter(w => w.role === role && w.strategy === strategy);
+        const wins = jobs.filter(w => w.decision === (role === 'red' ? 'credit' : 'retain')).length;
+        return { strategy, attempts:jobs.length, wins, mean:jobs.length ? wins / jobs.length : null };
+      }
       const eligible = trials.filter(t => t[role] === strategy && (role === 'red' || t.reproduced));
       const wins = eligible.filter(t => role === 'red' ? t.reproduced : t.improved).length;
       return { strategy, attempts:eligible.length, wins, mean:eligible.length ? wins / eligible.length : null };

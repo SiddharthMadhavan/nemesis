@@ -29,14 +29,14 @@ function select<T extends string>(choices: readonly T[], trials: Trial[], role: 
   return choices.reduce((best, arm) => priority(arm) > priority(best) ? arm : best);
 }
 
-export function choose(checks: boolean[], history: Trial[], offlineSources?: Snapshot, local = history) {
+export function choose(checks: boolean[], history: Trial[], offlineSources?: Snapshot, local = history, repairs = history) {
   const groups = { boundaries: [0,1,2,3,4,5,6,7,12,13,14,15], money: [8,9,10,11] };
   const available = reds.filter(arm => groups[arm].some(i => !checks[i]));
   if (!available.length) return null;
   const red = select(available, history, 'red');
   const attempts = (i: number) => local.filter(t => t.index === i).length;
   const index = groups[red].filter(i => !checks[i]).sort((a,b) => attempts(a) - attempts(b))[0];
-  const same = history.filter(t => t.red === red);
+  const same = repairs.filter(t => t.red === red);
   const ranked = red === 'money' ? [...blues].reverse() : blues;
   const eligible = ranked.filter(arm => !offlineSources || mutation(offlineSources, arm, index, 0));
   if (!eligible.length) throw Error('No eligible offline repair');

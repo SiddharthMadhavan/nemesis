@@ -1,5 +1,25 @@
 # Nemesis
 
+## NEMESIS // Night Shift Control
+
+From this checkout with Node 24.12+ and dependencies installed (`npm.cmd ci --ignore-scripts` on first setup):
+
+```powershell
+npm.cmd run dashboard
+```
+
+Open **http://127.0.0.1:4173**. This builds and starts the [read-only command centre](docs/NIGHT_SHIFT_CONTROL.md), **not** a shift. Choose a local portfolio snapshot or the labeled synthetic demo. Use Play to replay a completed run across all six stations. Ctrl+C stops only the viewer.
+
+## Adaptive worker teams
+
+In the same [public portfolio environment](docs/PORTFOLIO.md), use a **fresh ID** for an offline, one-pair team rehearsal:
+
+```powershell
+.\scripts\mvp.ps1 -Id teams01 -Portfolio -Teams
+```
+
+The default caps are two Red and two Blue workers. Set `-RedWorkers 1` through `4` and `-BlueWorkers 1` through `4` independently. Omit `-Teams` and both limits for the original single-worker portfolio. Do not switch modes or limits when resuming. In the viewer, choose **Team demo** for a synthetic example without launching workers. See [manager decisions and budgets](docs/PORTFOLIO.md#team-mode).
+
 ## Six-hour hackathon portfolio
 
 Use ordinary Windows PowerShell, Node 24.12+, Git for Windows, the existing sibling testbed and local Linux Docker Desktop. Use a **new ID** for a shift, not a rehearsal ID. The following commands authorize public model traffic and may incur charges; omit `-Tirion` for deterministic offline workers.

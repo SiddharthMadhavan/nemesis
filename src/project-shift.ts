@@ -28,12 +28,14 @@ const aggregate = z.strictObject({ digest: Digest, total: z.int().min(15).max(20
 const verdict = z.strictObject({ disposition: z.enum(['accepted', 'human-review', 'rejected']),
   candidate: Digest.nullable(), cloud: analysis.nullable() });
 
+type Finding = { probe:string; fingerprint:string };
 type Options = {
   shiftId: string; directory: string; authorizedTarget: string; revision: string; requirements: string; image: string;
   red: Pick<Tirion, 'discoverProject'>; blue: Pick<Tirion, 'repairProject' | 'sonarReview'>;
   publishDraft?: { githubToken: string; sonarToken?: string };
   evaluate?: (files: Snapshot) => Promise<Score>;
   publicDemo?: (files: Snapshot) => Promise<{ digest: string; checks: boolean[] }>;
+  publicTask?: { deadline:number } & ({ role:'red' } | { role:'blue'; finding:Finding });
 };
 
 const defaultServices = { checkProject, coordinate };
@@ -41,12 +43,16 @@ const defaultServices = { checkProject, coordinate };
 /** Separate evidence and task namespace: score experiments never change format or permissions. */
 export async function runProjectShift(options: Options, services = defaultServices) {
   const id = Id.parse(options.shiftId);
+  const task = options.publicTask;
+  if (task && (!options.publicDemo || !Number.isSafeInteger(task.deadline))) throw Error('Expected bounded public worker');
+  const supplied = task?.role === 'blue' ? task.finding : undefined;
+  const expired = () => task && Date.now() >= task.deadline;
   if (options.publicDemo && (options.evaluate || options.publishDraft)) throw Error('Public demo cannot publish or use private scores');
   const project = inspectProject(options.authorizedTarget);
   if (project.revision !== options.revision) throw new Error('Unapproved baseline');
   const requirements = publicText(options.requirements);
   const identity = digest(JSON.stringify([project.root, project.fingerprint, requirements, options.image,
-    options.publishDraft ? [repo, projectKey] : null, ...(options.evaluate ? ['operator-v1'] : []), ...(options.publicDemo ? ['public-v1'] : [])]));
+    options.publishDraft ? [repo, projectKey] : null, ...(options.evaluate ? ['operator-v1'] : []), ...(options.publicDemo ? ['public-v1'] : []), ...(task ? [task] : [])]));
   mkdirSync(options.directory, { recursive: true, mode: 0o700 });
   const db = new DatabaseSync(join(options.directory, 'projects.sqlite'));
   let journal: SqliteOmegaDurableTaskJournalStore | undefined;
@@ -76,21 +82,23 @@ export async function runProjectShift(options: Options, services = defaultServic
     }
     stage('snapshot', z.object({ revision: z.string(), fingerprint: Digest, image: z.string(), requirements: z.string() }),
       () => ({ revision: project.revision, fingerprint: project.fingerprint, image: options.image, requirements }));
-    const discovery = stage('discover', receipt(Probe), () => options.red.discoverProject(project.sources, project.tests, requirements), true);
-    const probe = () => discovery().output?.probe;
+    // Competing Blue jobs independently replay the exact probe in fresh guests, not the Red model call.
+    const discovery = supplied ? undefined : stage('discover', receipt(Probe), () => expired() ? uncertain :
+      options.red.discoverProject(project.sources, project.tests, requirements), true);
+    const probe = () => supplied ? Probe.parse({ probe:supplied.probe }).probe : discovery?.().output?.probe;
     const run = (patch: ReturnType<typeof propose> | null) => services.checkProject(project, patch, probe()!, options.image);
     const baseline = stage('observe', check.nullable(), () => probe() ? run(null) : null);
     const reproduce = stage('reproduce', check.nullable(), () => baseline()?.probe === 'assertion' ? run(null) : null);
     function reproduced() {
       const a = baseline(), b = reproduce();
       return a?.build && a.regressions && a.probe === 'assertion' && a.fingerprint && b?.build && b.regressions &&
-        b.probe === 'assertion' && b.fingerprint === a.fingerprint;
+        b.probe === 'assertion' && b.fingerprint === a.fingerprint && (!supplied || supplied.fingerprint === a.fingerprint);
     }
     function round(index: number, feedback?: () => { findings: z.infer<typeof Findings>; files: Record<string, string> } | null) {
       const repair = stage(`repair-${index}`, receipt(Edits).nullable(), () => {
         const advice = feedback?.() ?? null;
-        if (!reproduced() || (feedback && !advice) || !intact()) return null;
-        if (!claim(`worker:${id}:repair-${index}`)) return uncertain;
+        if (task?.role === 'red' || !reproduced() || (feedback && !advice) || !intact()) return null;
+        if (expired() || !claim(`worker:${id}:repair-${index}`)) return uncertain;
         return options.blue.repairProject(project.sources, probe()!, advice?.findings ?? null, undefined, advice?.files);
       });
       const patch = stage(`patch-${index}`, z.strictObject({ files: z.record(z.string(), z.string()), diff: z.string(), digest: Digest }).nullable(), () => {
@@ -160,8 +168,9 @@ export async function runProjectShift(options: Options, services = defaultServic
     if (result.status !== 'succeeded') throw new Error('Incomplete project shift; resume using the same ID and evidence');
     return { id, revision: project.revision, ...decide(), ...(evaluation ? { evaluation: evaluation() } : {}),
       ...(demo ? { demo: { reproduced: !!reproduced(), patch: first.patch(), score: demo(),
-        observed: baseline(), verified: first.verified(), redAttempts: discovery().attempts, blueAttempts: first.repair()?.attempts ?? [],
-        uncertain: [discovery(), first.repair()].some(r => r?.attempts.some(a => a.error === 'uncertain')) } } : {}),
+        ...(task?.role === 'red' && reproduced() ? { finding:{ probe:probe()!, fingerprint:baseline()!.fingerprint! } } : {}),
+        observed: baseline(), verified: first.verified(), redAttempts: discovery?.().attempts ?? [], blueAttempts: first.repair()?.attempts ?? [],
+        uncertain: [discovery?.(), first.repair()].some(r => r?.attempts.some(a => a.error === 'uncertain')) } } : {}),
       omega: result.counts };
   } finally {
     journal?.close();
