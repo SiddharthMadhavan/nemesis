@@ -89,7 +89,7 @@ export function FeedPanel({ view }:{ view:View }) {
   const select = <label className="filter"><ListFilter size={14}/><select value={filter} aria-label="Filter events" onChange={e => setFilter(e.target.value)}>
     {['All','Red','Blue','Omega','Quality'].map(s => <option key={s} value={s}>{s} events</option>)}</select><ChevronDown size={13}/></label>;
   return <Panel title="Event feed" icon={Terminal} extra={select} styleName="feed">
-    <div className="log" tabIndex={0}>{events.map((e,i) => <div className="event" key={`${e.at}-${i}`}>
+    <div className="log" role="region" aria-label="Recorded events">{events.map((e,i) => <div className="event" key={`${e.at}-${i}`}>
       <time>{utc(e.at)} UTC</time><b className={e.source.toLowerCase()}>{e.source === 'Omega' && <Cpu size={12}/>} {e.source}</b><span>{e.text}</span>
     </div>)}{!events.length && <p>No matching events at this point.</p>}</div>
   </Panel>;

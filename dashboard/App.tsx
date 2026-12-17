@@ -88,7 +88,7 @@ export function Console({ run, example, offline, select, ids }:ConsoleProps) {
     play(!playing);
   }
   return <main>
-    <header className="mast"><div className="brand"><Mark/><h1>Nemesis</h1><i>//</i><b>Night shift control</b></div>
+    <header className="mast"><div className="brand"><Mark/><h1>Nemesis</h1><i aria-hidden="true">{'//'}</i><b>Night shift control</b></div>
       <div className="source"><span className={`badge ${source === 'Live snapshot' ? 'green' : ''}`}>{running ? <Radio/> : <History/>}{source}</span>
         <label className="picker"><select aria-label="Run" value={example ? ':demo' : run.id} onChange={e => select(e.target.value)}>
           {ids.map(id => <option key={id}>{id}</option>)}<option value=":demo">Training demo</option></select><ChevronDown size={16}/></label>
