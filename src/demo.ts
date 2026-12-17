@@ -8,6 +8,7 @@ import { Id } from './contracts.js';
 import { inspectProject, patchedSources } from './project.js';
 import { runProjectShift } from './project-shift.js';
 import { Tirion } from './tirion.js';
+import type { MeterFactory } from './endurance.js';
 
 const reds = ['boundaries', 'money'] as const;
 const blues = ['comparisons', 'rounding'] as const;
@@ -82,7 +83,7 @@ export function mutation(files: Snapshot, strategy: Blue, index: number, attempt
 }
 
 export function workers(plan: Pick<Trial, 'index' | 'red' | 'blue'>, state: Pick<State, 'history'>, live: boolean,
-  cases = examples, requirementsText = rules) {
+  cases = examples, requirementsText = rules, meter?:MeterFactory) {
   const attempts = [{ durationMs: 0, exit: 0, error: null }];
   const red = { async discoverProject() { return { attempts, output: { probe: demoProbe(plan.index, cases) } }; } };
   const previous = state.history.filter(row => row.reproduced && row.blue === plan.blue && row.index === plan.index).length;
@@ -93,8 +94,8 @@ export function workers(plan: Pick<Trial, 'index' | 'red' | 'blue'>, state: Pick
   } };
   if (!live) return { red, blue };
   const env = process.env;
-  const discovery = new Tirion({ profile: env.NEMESIS_RED_PROFILE, model: env.NEMESIS_RED_MODEL });
-  const repair = new Tirion({ profile: env.NEMESIS_BLUE_PROFILE, model: env.NEMESIS_BLUE_MODEL });
+  const discovery = new Tirion({ profile: env.NEMESIS_RED_PROFILE, model: env.NEMESIS_RED_MODEL },undefined,meter?.('red'));
+  const repair = new Tirion({ profile: env.NEMESIS_BLUE_PROFILE, model: env.NEMESIS_BLUE_MODEL },undefined,meter?.('blue'));
   return {
     red: { discoverProject: (sources: Snapshot, tests: Snapshot, requirements: string) =>
       discovery.discoverProject(sources, tests, `${requirements} Focus on ${plan.red}. Test this exact request: ${JSON.stringify(cases[plan.index].request)}.`) },

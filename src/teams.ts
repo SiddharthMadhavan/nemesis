@@ -1,3 +1,4 @@
+import type { Endurance } from './endurance.js';
 import { type Scenario } from '../fixtures/portfolio.js';
 import type { createStore, publicChecks } from '../fixtures/store.js';
 import { gain, workers, type Trial } from './demo.js';
@@ -18,6 +19,7 @@ type Context = {
   live:boolean; deadline:number; started:number; seen:Set<string>;
   checkpoint:<T>(key:string, work:() => T | Promise<T>) => Promise<T>;
   update:(records:WorkerRecord[]) => void;
+  ledger?:Endurance;
 };
 const moduleFor = (i:number) => i < 4 ? 'inventory' : i < 12 ? 'pricing' : 'orders';
 // One public failure family per module and strategy; e.g. the two last-stock examples share credit.
@@ -143,7 +145,7 @@ async function execute(c:Context, assignment:Allocation, record:WorkerRecord, wo
       project.tests['tests/cart.test.ts'] !== scenario.suite) throw Error('Worker workspace changed');
   const { plan, finding } = assignment;
   const requirements = `${scenario.requirements} Assigned module: src/${record.module}.ts.`;
-  const result = await api.runProjectShift({ ...workers(plan, { history:arm.local },c.live,scenario.cases,requirements),
+  const result = await api.runProjectShift({ ...workers(plan, { history:arm.local },c.live,scenario.cases,requirements,c.ledger?.worker(arm.policy,record.id)),
     directory, image, shiftId:record.id, revision:workspace.revision, authorizedTarget:workspace.root,
     requirements, publicDemo:files => api.publicChecks(image,files,undefined,scenario.cases),
     publicTask:finding ? { role:'blue', finding, deadline } : { role:'red', deadline } });

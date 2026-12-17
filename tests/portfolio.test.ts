@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import test, { type TestContext } from 'node:test';
 import { scenarios } from '../fixtures/portfolio.js';
 import { canonical, shiftMs } from '../src/evaluation.js';
@@ -85,6 +86,26 @@ test('rehearsal runs just one pair; a deadline or uncertain dispatch stops earli
   assert.equal(review.status,'human-review');
   assert.equal(review.history.length,1);
   assert.equal(review.history[0].improved,false);
+});
+
+test('an inadmissible pair stops durably without a single external dispatch or budget reset', async t => {
+  const { options,api,advance,calls } = setup(t);
+  const limited = { ...options,maxAttempts:6 };
+  const result = await runPortfolio(limited,api);
+  assert.equal(result.status,'attempt-budget');
+  assert.equal(calls.length,0);
+  assert.deepEqual(result.budget,{ maximum:6,adaptive:0,fixed:0 });
+  advance();
+  assert.deepEqual(await runPortfolio(limited,api),result);
+  await assert.rejects(runPortfolio({ ...limited,maxAttempts:8 },api),/binding/);
+  await assert.rejects(runPortfolio({ ...limited,calibration:true },api),/Calibration/);
+  const db = new DatabaseSync(join(options.directory,'portfolio-omega.sqlite'),{readOnly:true});
+  try {
+    const events = db.prepare('SELECT * FROM portfolio_events ORDER BY seq').all();
+    assert.deepEqual(events.map(e => e.kind),['start','baseline','stop']);
+    assert.equal(events[2].at,100);
+    assert.doesNotMatch(JSON.stringify(events),/src\/|probe|root|credential/);
+  } finally { db.close(); }
 });
 
 test('do not confuse passing probes, lost checks, protected suite failures or missing usage', () => {

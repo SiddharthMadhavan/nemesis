@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { Discovery, RedShiftManager, Repair, WorkerAgent, type Attempt, type BlueShiftManager } from './contracts.js';
 import { absoluteExecutable, supervise } from './supervisor.js';
+import type { Meter } from './endurance.js';
 
 export type Route = { profile?: string; model?: string };
 export const sonarTools = ['mcp__sonarqube_ci__get_project_quality_gate_status',
@@ -89,7 +90,7 @@ export const Edits = z.strictObject({ edits: z.array(edit).min(1).max(8) });
 type Sources = Record<string, string>;
 
 export class Tirion {
-  constructor(private readonly route: Route = {}, private readonly run = launch) {}
+  constructor(private readonly route: Route = {}, private readonly run = launch, private readonly meter?:Meter) {}
 
   async structured<T>(prompt: string, json: object, schema: z.ZodType<T>, signal?: AbortSignal):
     Promise<{ attempts: Attempt[]; output: T | null }> {
@@ -126,6 +127,7 @@ export class Tirion {
         attempts.push({ exit: null, durationMs: 0, error: 'uncertain' });
         break;
       }
+      this.meter?.reserve(i);
       const result = await this.run({ args, prompt, signal, sonar });
       let error: Attempt['error'] = signal?.aborted ? 'uncertain' : result.error;
       if (!error && result.exit !== 0) error = 'cli';
@@ -145,6 +147,7 @@ export class Tirion {
       } catch { /* Startup failures and lost replies have unknown usage, not zero. */ }
       attempts.push({ exit: result.exit, durationMs: Math.round(performance.now() - start), error,
         ...(modelSteps !== undefined && { modelSteps }) });
+      this.meter?.report(i,attempts[i]);
       // The CLI documents 75 as safe to retry. Never retry a timeout or an ambiguous failure.
       if (error !== 'unreachable' || result.exit !== 75) break;
     }

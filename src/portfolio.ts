@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { runOmegaDurableTaskEpoch, SqliteOmegaDurableTaskJournalStore } from '@future-agi/omega-core';
 import { scenarioId, scenarios, type Scenario } from '../fixtures/portfolio.js';
 import { createStore, publicChecks } from '../fixtures/store.js';
+import { attemptLimit, Endurance } from './endurance.js';
 import { Id } from './contracts.js';
 import { gain, workers } from './demo.js';
 import { canonical, shiftMs, type Snapshot } from './evaluation.js';
@@ -15,7 +16,7 @@ import { metrics, publishDashboard, summarize, type Observation } from './teleme
 import { allocate, teamWave } from './teams.js';
 import { teamLimits, type Limits, type TeamRecord, type WorkerRecord } from './team-telemetry.js';
 
-type Options = { directory:string; id:string; image:string; live:boolean; rehearsal:boolean; team?:Partial<Limits> };
+type Options = { directory:string; id:string; image:string; live:boolean; rehearsal:boolean; team?:Partial<Limits>; maxAttempts?:number; calibration?:boolean };
 const runtime = { now:Date.now, createStore, inspectProject, runProjectShift, publicChecks, scenarios };
 type Runtime = typeof runtime;
 type Arm = { policy:Policy; files:Snapshot; checks:boolean[]; local:Observation[] };
@@ -39,12 +40,12 @@ export function portfolioCheckpoints(journal: SqliteOmegaDurableTaskJournalStore
 }
 
 async function execute(api:Runtime, options:Options, scenario:Scenario, arm:Arm, plan:Plan,
-  pending:{root:string; revision:string; started:number}, trialId:string) {
+  pending:{root:string; revision:string; started:number}, trialId:string, ledger:Endurance) {
   const { image, directory, live } = options;
   const project = api.inspectProject(pending.root);
   if (project.revision !== pending.revision || canonical(project.sources) !== canonical(arm.files) ||
       project.tests['tests/cart.test.ts'] !== scenario.suite) throw Error('Portfolio snapshot changed');
-  const result = await api.runProjectShift({ ...workers(plan, { history:arm.local }, live, scenario.cases, scenario.requirements),
+  const result = await api.runProjectShift({ ...workers(plan, { history:arm.local }, live, scenario.cases, scenario.requirements,ledger.worker(arm.policy,trialId)),
     shiftId:trialId, directory, image, authorizedTarget:project.root, revision:project.revision,
     requirements:scenario.requirements, publicDemo: files => api.publicChecks(image, files, undefined, scenario.cases) });
   const proof = result.demo!;
@@ -69,18 +70,29 @@ export async function runPortfolio(options:Options, api:Runtime = runtime) {
   const catalogue = api.scenarios.map(scenarioId);
   const routes = live ? ['RED_PROFILE','RED_MODEL','BLUE_PROFILE','BLUE_MODEL'].map(k => process.env[`NEMESIS_${k}`]) : [];
   const team:TeamRecord | undefined = options.team === undefined ? undefined : { limits:teamLimits.parse(options.team), workers:[] };
-  const binding = digest(JSON.stringify(['portfolio-v1', catalogue, image, live, routes, rehearsal, ...(team ? ['teams-v1', team.limits] : [])]));
+  const maximum = attemptLimit.parse(options.maxAttempts ?? 320);
+  if (options.calibration && (!team || !rehearsal)) throw Error('Calibration requires team rehearsal');
+  const binding = digest(JSON.stringify(['portfolio-v1', catalogue, image, live, routes, rehearsal, ...(team ? ['teams-v1', team.limits] : []),
+    ...(options.maxAttempts !== undefined || options.calibration ? ['attempts-v1',maximum,!!options.calibration] : [])]));
   mkdirSync(directory, { recursive:true });
-  const journal = await SqliteOmegaDurableTaskJournalStore.open(join(directory, 'portfolio-omega.sqlite'));
+  const file = join(directory, 'portfolio-omega.sqlite');
+  const journal = await SqliteOmegaDurableTaskJournalStore.open(file);
+  let evidence:Endurance | undefined;
   const checkpoint = portfolioCheckpoints(journal, id);
   try {
     const start = await checkpoint('start', () => ({ binding, at:api.now() }));
     if (start.binding !== binding) throw Error('Portfolio binding changed');
     const deadline = start.at + shiftMs;
+    const ledger = new Endurance(file,id,maximum,api.now,deadline);
+    evidence = ledger;
+    ledger.start(start.at,binding);
     const history:Observation[] = [];
     const results: { scenario:string; id:string; policy:Policy; initial:number; passed:number; trials:number }[] = [];
     const dashboard = (status:string, at:number, active?:{ scenario:string; policy:Policy; trialId:string; plan:Plan }, wave:WorkerRecord[] = []) => {
+      if (active) ledger.wave(active.policy,wave);
+      else ledger.stop(status,at);
       const data = { version:1, id, mode:live ? 'tirion' : 'offline', rehearsal, status, cloud:'not-submitted',
+        ...(options.maxAttempts !== undefined && { budget:{ maximum, adaptive:ledger.spent('adaptive'), fixed:ledger.spent('fixed') } }),
         started:start.at, deadline, elapsedMs:Math.max(0,at - start.at), active, results, history, comparison:summarize(history,team?.workers),
         ...(team && { team:{ limits:team.limits, workers:[...team.workers,...wave] } }) };
       // The dashboard is an observer, never the checkpoint authority.
@@ -92,6 +104,7 @@ export async function runPortfolio(options:Options, api:Runtime = runtime) {
         if (api.now() >= deadline) return null;
         const score = await api.publicChecks(image,scenario.sources,undefined,scenario.cases);
         if (score.digest !== digest(canonical(scenario.sources)) || score.checks.length !== scenario.cases.length) throw Error('Invalid baseline');
+        ledger.baseline(scenario.name,catalogue[s],count(score.checks));
         return score.checks;
       });
       if (!baseline) return dashboard('budget',deadline);
@@ -105,18 +118,22 @@ export async function runPortfolio(options:Options, api:Runtime = runtime) {
       while (true) {
         let progressed = false;
         for (const arm of arms) {
-          const allocation = team && allocate(team,arm,history,live,rehearsal);
+          const allocation = team && allocate(team,arm,history,live,rehearsal && !options.calibration);
           const plan = allocation ? allocation.red[0]?.plan : planTrial(arm.policy, arm.checks, arm.local, prior, live ? undefined : arm.files);
           if (!plan) continue;
           const trialId = `${id}-${s}-${arm.policy}-${arm.local.length}`;
           const pending = await checkpoint(`plan-${trialId}`, () => {
             if (api.now() >= deadline) return null;
             const started = api.now();
+            const slots = allocation ? allocation.red.length + allocation.blue : 2;
+            if (live && !ledger.fits(arm.policy,slots)) return { stopped:started } as const;
             if (allocation) return { root:'', revision:'', plan, allocation, started };
             const { root, revision } = api.createStore(arm.files,scenario.suite);
             return { root, revision, plan, started };
           });
           if (!pending) return dashboard('budget',deadline);
+          if (pending.stopped !== undefined) return dashboard('attempt-budget',pending.stopped);
+          ledger.plan(trialId,arm.policy,scenario.name,pending.started);
           if (JSON.stringify(plan) !== JSON.stringify(pending.plan)) throw Error('Portfolio strategy drift');
           type Outcome = Awaited<ReturnType<typeof execute>> & Partial<Pick<Awaited<ReturnType<typeof teamWave>>, 'records' | 'keys'>>;
           const outcome = await checkpoint<Outcome | null>(`outcome-${trialId}`, async () => {
@@ -126,15 +143,17 @@ export async function runPortfolio(options:Options, api:Runtime = runtime) {
             update([]);
             if (team && pending.allocation) {
               return teamWave({ api, scenario, arm, team, trialId, directory, image, live, deadline, started:pending.started,
-                checkpoint, seen:findings[arm.policy], update },pending.allocation);
+                checkpoint, seen:findings[arm.policy], update, ledger },pending.allocation);
             }
-            return execute(api,options,scenario,arm,plan,pending,trialId);
+            return execute(api,options,scenario,arm,plan,pending,trialId,ledger);
           });
           if (!outcome) return dashboard('human-review',deadline);
           if (team && outcome.records && outcome.keys) {
+            ledger.wave(arm.policy,outcome.records);
             team.workers.push(...outcome.records);
             outcome.keys.forEach(key => findings[arm.policy].add(key));
           }
+          ledger.outcome(outcome.row);
           history.push(outcome.row);
           arm.local.push(outcome.row);
           arm.files = outcome.files;
@@ -151,5 +170,5 @@ export async function runPortfolio(options:Options, api:Runtime = runtime) {
     }
     const end = await checkpoint('end', () => api.now());
     return dashboard(rehearsal ? 'rehearsed' : 'exhausted',end);
-  } finally { journal.close(); }
+  } finally { evidence?.close(); journal.close(); }
 }
