@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { git } from '../src/git.js';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,9 +8,7 @@ export function fixture() {
   const root = mkdtempSync(join(tmpdir(), 'nemesis-score-'));
   const dispose = () => rmSync(root, { recursive: true, force: true });
   try {
-    execFileSync('git', ['init', '--quiet', '--template=', root], {
-      env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, GIT_CONFIG_NOSYSTEM: '1' },
-    });
+    git(['init', '--quiet', '--template=', root]);
     writeFileSync(join(root, 'score.js'), 'score => score');
     writeFileSync(join(root, 'regressions.json'), JSON.stringify([
       { input: 0, expected: 0 }, { input: 37, expected: 37 }, { input: 100, expected: 100 },

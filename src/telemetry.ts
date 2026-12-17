@@ -1,0 +1,70 @@
+import { renameSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
+import type { Attempt } from './contracts.js';
+import type { Trial } from './demo.js';
+import type { runProjectShift } from './project-shift.js';
+import { policies, type Policy } from './strategy.js';
+
+export type Proof = NonNullable<Awaited<ReturnType<typeof runProjectShift>>['demo']>;
+function usage(attempts: Attempt[], live: boolean) {
+  const reported = live ? attempts.filter(a => a.modelSteps !== undefined) : [];
+  return {
+    attempts: live ? attempts.length : 0,
+    reportedSteps: reported.reduce((sum, a) => sum + a.modelSteps!, 0),
+    unreported: live ? attempts.length - reported.length : 0,
+    durationMs: live ? attempts.reduce((sum, a) => sum + a.durationMs, 0) : 0,
+    error: attempts.at(-1)?.error ?? null,
+  };
+}
+
+export function metrics(proof: Proof, before: boolean[], live: boolean) {
+  const lost = before.filter((passed,i) => passed && proof.score?.checks[i] === false).length;
+  const redUsage = usage(proof.redAttempts, live);
+  const blueUsage = usage(proof.blueAttempts, live);
+  return {
+    falsePositive: proof.observed?.probe === 'passed' && proof.observed.build && proof.observed.regressions,
+    regressions: lost,
+    // A failed protected suite can be a guest failure. Do not label it a proven semantic regression.
+    suiteFailure: !!proof.verified?.build && !proof.verified.regressions,
+    redUsage, blueUsage,
+    review: proof.uncertain || [redUsage,blueUsage].some(u => u.error &&
+      ['auth','permission','config','spawn','timeout','uncertain','unreachable'].includes(u.error)),
+  };
+}
+
+export type Observation = Trial & ReturnType<typeof metrics> & {
+  scenario: string; policy: Policy; trialId: string; elapsedMs: number; finished: number;
+  before: number; after: number; candidate: string | null; snapshot: string | null;
+};
+
+export function summarize(rows: Observation[]) {
+  return policies.map(policy => {
+    const trials = rows.filter(t => t.policy === policy);
+    const usage = trials.flatMap(t => [t.redUsage,t.blueUsage]);
+    const rewards = (role: 'red' | 'blue', strategy: string) => {
+      const eligible = trials.filter(t => t[role] === strategy && (role === 'red' || t.reproduced));
+      const wins = eligible.filter(t => role === 'red' ? t.reproduced : t.improved).length;
+      return { strategy, attempts:eligible.length, wins, mean:eligible.length ? wins / eligible.length : null };
+    };
+    return {
+      policy, trials: trials.length, verifiedRepairs: trials.filter(t => t.improved).length,
+      falsePositives: trials.filter(t => t.falsePositive).length,
+      regressions: trials.reduce((n,t) => n + t.regressions, 0), suiteFailures: trials.filter(t => t.suiteFailure).length,
+      checksGained: trials.reduce((n,t) => n + t.after - t.before, 0),
+      elapsedMs: trials.reduce((n,t) => n + t.elapsedMs, 0),
+      modelAttempts: usage.reduce((n,u) => n + u.attempts, 0), reportedSteps: usage.reduce((n,u) => n + u.reportedSteps, 0),
+      unreportedAttempts: usage.reduce((n,u) => n + u.unreported, 0),
+      red: ['boundaries','money'].map(s => rewards('red',s)),
+      blue: ['comparisons','rounding'].map(s => rewards('blue',s)),
+    };
+  });
+}
+
+/** Only the explicit dashboard projection, never worker outputs, cases, credentials or source. */
+export function publishDashboard(directory: string, id: string, data: object) {
+  const target = join(directory, `dashboard-${id}.json`);
+  const temp = `${target}.${randomUUID()}.tmp`;
+  writeFileSync(temp, JSON.stringify(data, null, 2), { flag:'wx', mode:0o600 });
+  renameSync(temp, target);
+}

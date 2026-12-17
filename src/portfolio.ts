@@ -1,0 +1,134 @@
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { runOmegaDurableTaskEpoch, SqliteOmegaDurableTaskJournalStore } from '@future-agi/omega-core';
+import { scenarioId, scenarios, type Scenario } from '../fixtures/portfolio.js';
+import { createStore, publicChecks } from '../fixtures/store.js';
+import { Id } from './contracts.js';
+import { gain, workers } from './demo.js';
+import { canonical, shiftMs, type Snapshot } from './evaluation.js';
+import { inspectProject, patchedSources } from './project.js';
+import { runProjectShift } from './project-shift.js';
+import { planTrial, policies, type Policy, type Plan } from './strategy.js';
+import { digest } from './target.js';
+import { metrics, publishDashboard, summarize, type Observation } from './telemetry.js';
+
+type Options = { directory:string; id:string; image:string; live:boolean; rehearsal:boolean };
+const runtime = { now:Date.now, createStore, inspectProject, runProjectShift, publicChecks, scenarios };
+type Runtime = typeof runtime;
+type Arm = { policy:Policy; files:Snapshot; checks:boolean[]; local:Observation[] };
+const count = (checks:boolean[]) => checks.filter(Boolean).length;
+
+// Each decision has its own stable epoch. Reconstruct from immutable receipts, not the dashboard.
+function checkpoints(journal: SqliteOmegaDurableTaskJournalStore, id:string) {
+  return async function checkpoint<T>(epochId:string, work:() => T | Promise<T>): Promise<T> {
+    const receipt = await runOmegaDurableTaskEpoch({ taskId:digest(`portfolio:${id}`), epochId, journal,
+      claimLeaseMs: 25 * 60_000, steps:[{ stepKind:'activity', stepId:'record', handler:async () => {
+        const payload = JSON.stringify(await work());
+        return { result:{ payload, hash:digest(payload) } };
+      } }] });
+    const result = receipt.steps[0]?.result;
+    if (receipt.status !== 'succeeded' || !result || typeof result !== 'object' || Array.isArray(result) ||
+        typeof result.payload !== 'string' || digest(result.payload) !== result.hash) {
+      throw Error(`Incomplete portfolio checkpoint ${epochId}; preserve the journal and resume the same ID`);
+    }
+    return JSON.parse(result.payload) as T;
+  };
+}
+
+async function execute(api:Runtime, options:Options, scenario:Scenario, arm:Arm, plan:Plan,
+  pending:{root:string; revision:string; started:number}, trialId:string) {
+  const { image, directory, live } = options;
+  const project = api.inspectProject(pending.root);
+  if (project.revision !== pending.revision || canonical(project.sources) !== canonical(arm.files) ||
+      project.tests['tests/cart.test.ts'] !== scenario.suite) throw Error('Portfolio snapshot changed');
+  const result = await api.runProjectShift({ ...workers(plan, { history:arm.local }, live, scenario.cases, scenario.requirements),
+    shiftId:trialId, directory, image, authorizedTarget:project.root, revision:project.revision,
+    requirements:scenario.requirements, publicDemo: files => api.publicChecks(image, files, undefined, scenario.cases) });
+  const proof = result.demo!;
+  const signals = metrics(proof, arm.checks, live);
+  const improved = !!(!signals.review && proof.reproduced && proof.patch && proof.score &&
+    gain(arm.checks, proof.score.checks, plan.index));
+  const files = improved ? patchedSources(project, proof.patch) : arm.files;
+  const checks = improved ? proof.score!.checks : arm.checks;
+  if (improved && digest(canonical(files)) !== proof.score!.digest) throw Error('Unrelated score');
+  const finished = api.now();
+  const row:Observation = { ...plan, ...signals, reproduced:proof.reproduced, improved, scenario:scenario.name,
+    policy:arm.policy, trialId, elapsedMs:Math.max(0,finished - pending.started), finished,
+    before:count(arm.checks), after:count(checks), candidate:result.candidate, snapshot:proof.score?.digest ?? null };
+  return { files, checks, row };
+}
+
+export async function runPortfolio(options:Options, api:Runtime = runtime) {
+  const { directory, image, live, rehearsal } = options;
+  const id = Id.max(40).parse(options.id);
+  if (!/^sha256:[0-9a-f]{64}$/.test(image)) throw Error('Expected immutable image ID');
+  const catalogue = api.scenarios.map(scenarioId);
+  const routes = live ? ['RED_PROFILE','RED_MODEL','BLUE_PROFILE','BLUE_MODEL'].map(k => process.env[`NEMESIS_${k}`]) : [];
+  const binding = digest(JSON.stringify(['portfolio-v1', catalogue, image, live, routes, rehearsal]));
+  mkdirSync(directory, { recursive:true });
+  const journal = await SqliteOmegaDurableTaskJournalStore.open(join(directory, 'portfolio-omega.sqlite'));
+  const checkpoint = checkpoints(journal, id);
+  try {
+    const start = await checkpoint('start', () => ({ binding, at:api.now() }));
+    if (start.binding !== binding) throw Error('Portfolio binding changed');
+    const deadline = start.at + shiftMs;
+    const history:Observation[] = [];
+    const results: { scenario:string; id:string; policy:Policy; initial:number; passed:number; trials:number }[] = [];
+    const dashboard = (status:string, at:number, active?:{ scenario:string; policy:Policy; trialId:string; plan:Plan }) => {
+      const data = { version:1, id, mode:live ? 'tirion' : 'offline', rehearsal, status, cloud:'not-submitted',
+        started:start.at, deadline, elapsedMs:Math.max(0,at - start.at), active, results, history, comparison:summarize(history) };
+      publishDashboard(directory,id,data);
+      return data;
+    };
+    for (const [s,scenario] of api.scenarios.entries()) {
+      const baseline = await checkpoint(`baseline-${s}`, async () => {
+        if (api.now() >= deadline) return null;
+        const score = await api.publicChecks(image,scenario.sources,undefined,scenario.cases);
+        if (score.digest !== digest(canonical(scenario.sources)) || score.checks.length !== scenario.cases.length) throw Error('Invalid baseline');
+        return score.checks;
+      });
+      if (!baseline) return dashboard('budget',deadline);
+      const prior = history.filter(row => row.policy === 'adaptive');
+      const arms:Arm[] = policies.map(policy => ({ policy, files:scenario.sources, checks:baseline, local:[] }));
+      for (const arm of arms) results.push({ scenario:scenario.name, id:catalogue[s], policy:arm.policy,
+        initial:count(baseline), passed:count(baseline), trials:0 });
+      // Interleave equal opportunities; alternate first mover between scenarios.
+      if (s % 2) arms.reverse();
+      while (true) {
+        let progressed = false;
+        for (const arm of arms) {
+          const plan = planTrial(arm.policy, arm.checks, arm.local, prior, live ? undefined : arm.files);
+          if (!plan) continue;
+          const trialId = `${id}-${s}-${arm.policy}-${arm.local.length}`;
+          const pending = await checkpoint(`plan-${trialId}`, () => {
+            if (api.now() >= deadline) return null;
+            const started = api.now();
+            const { root, revision } = api.createStore(arm.files,scenario.suite);
+            return { root, revision, plan, started };
+          });
+          if (!pending) return dashboard('budget',deadline);
+          if (JSON.stringify(plan) !== JSON.stringify(pending.plan)) throw Error('Portfolio strategy drift');
+          const outcome = await checkpoint(`outcome-${trialId}`, async () => {
+            if (api.now() >= deadline) return null;
+            dashboard('running', api.now(), { scenario:scenario.name, policy:arm.policy, trialId, plan });
+            return execute(api,options,scenario,arm,plan,pending,trialId);
+          });
+          if (!outcome) return dashboard('human-review',deadline);
+          history.push(outcome.row);
+          arm.local.push(outcome.row);
+          arm.files = outcome.files;
+          arm.checks = outcome.checks;
+          const summary = results.find(entry => entry.id === catalogue[s] && entry.policy === arm.policy)!;
+          summary.passed = count(arm.checks);
+          summary.trials++;
+          if (outcome.row.review) return dashboard('human-review',outcome.row.finished);
+          progressed = true;
+        }
+        if (!progressed || rehearsal) break;
+      }
+      if (rehearsal) break;
+    }
+    const end = await checkpoint('end', () => api.now());
+    return dashboard(rehearsal ? 'rehearsed' : 'exhausted',end);
+  } finally { journal.close(); }
+}

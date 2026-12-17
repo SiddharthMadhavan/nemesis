@@ -1,0 +1,101 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test, { type TestContext } from 'node:test';
+import { scenarios } from '../fixtures/portfolio.js';
+import { canonical, shiftMs } from '../src/evaluation.js';
+import { runPortfolio } from '../src/portfolio.js';
+import { propose, type Project } from '../src/project.js';
+import { digest } from '../src/target.js';
+import { metrics, type Proof } from '../src/telemetry.js';
+
+function setup(t: TestContext) {
+  const directory = mkdtempSync(join(tmpdir(),'portfolio-'));
+  t.after(() => rmSync(directory,{ recursive:true, force:true }));
+  const options = { directory, id:'test', live:true, rehearsal:false, image:'sha256:' + 'a'.repeat(64) };
+  let now = 100;
+  let project:Project;
+  const calls:string[] = [];
+  const api:NonNullable<Parameters<typeof runPortfolio>[1]> = {
+    scenarios, now:() => now,
+    createStore(sources, suite) {
+      project = { root:directory, revision:'1'.repeat(40), fingerprint:'f'.repeat(64), moduleType:'module',
+        sources:sources!, tests:{ 'tests/cart.test.ts':suite! } };
+      return project;
+    },
+    inspectProject:() => project,
+    publicChecks:async (_image,files) => ({ digest:digest(canonical(files)), checks:Array(16).fill(false) }),
+    async runProjectShift(input) {
+      calls.push(input.shiftId);
+      assert.equal(input.publishDraft,undefined);
+      assert.equal(input.evaluate,undefined);
+      const patch = propose(project,[{ path:'src/orders.ts', source:'export const marker = 42;' }]);
+      const score = { checks:Array(16).fill(true), digest:digest(canonical({ ...project.sources, ...patch.files })) };
+      now += 200;
+      const attempts = [{ exit:0, durationMs:50, error:null, modelSteps:1 }];
+      return { id:input.shiftId, revision:project.revision, disposition:'human-review', candidate:patch.digest, cloud:null,
+        demo:{ reproduced:true, uncertain:false, patch, score, observed:null, verified:null, redAttempts:attempts, blueAttempts:attempts },
+        omega:{ total:1, failed:0, replayed:0, succeeded:1, journaled:1 } };
+    },
+  };
+  return { options, api, calls, advance:() => { now += shiftMs; } };
+}
+
+test('Omega replays paired scenarios without new calls, budget reset, telemetry leaks or duplicate rewards', async t => {
+  const { options,api,calls,advance } = setup(t);
+  const result = await runPortfolio(options,api);
+  assert.equal(result.status,'exhausted');
+  assert.equal(calls.length,scenarios.length * 2);
+  assert.equal(new Set(calls).size,calls.length);
+  assert.deepEqual(result.history.slice(0,4).map(r => r.policy), ['adaptive','fixed','fixed','adaptive']);
+  assert.equal(result.history[3].red,'money');
+  assert.equal(result.history[2].red,'boundaries');
+  for (const arm of result.comparison) {
+    assert.equal(arm.verifiedRepairs,scenarios.length);
+    assert.equal(arm.reportedSteps,scenarios.length * 2);
+    assert.equal(arm.elapsedMs,scenarios.length * 200);
+  }
+  const file = join(options.directory,'dashboard-test.json');
+  const json = readFileSync(file,'utf8');
+  assert.doesNotMatch(json,/export const|src\/|tests\/|cart.test|marker|githubToken/);
+  advance();
+  const replay = await runPortfolio(options,api);
+  assert.deepEqual(replay,result);
+  assert.equal(readFileSync(file,'utf8'),json);
+  assert.equal(calls.length,scenarios.length * 2);
+  await assert.rejects(runPortfolio({ ...options, live:false },api),/binding/);
+});
+
+test('rehearsal runs just one pair; a deadline or uncertain dispatch stops earlier', async t => {
+  const { options,api,advance } = setup(t);
+  const short = await runPortfolio({ ...options,rehearsal:true },api);
+  assert.equal(short.history.length,2);
+  const run = api.runProjectShift;
+  api.runProjectShift = async input => { advance(); return run(input); };
+  const expired = await runPortfolio({ ...options,id:'short' },api);
+  assert.equal(expired.status,'budget');
+  assert.equal(expired.history.length,1);
+  api.runProjectShift = async input => {
+    const result = await run(input);
+    result.demo!.uncertain = true;
+    return result;
+  };
+  const review = await runPortfolio({ ...options,id:'review' },api);
+  assert.equal(review.status,'human-review');
+  assert.equal(review.history.length,1);
+  assert.equal(review.history[0].improved,false);
+});
+
+test('do not confuse passing probes, lost checks, protected suite failures or missing usage', () => {
+  const proof:Proof = { observed:{ build:true, regressions:true, probe:'passed', fingerprint:null },
+    verified:{ build:true, regressions:false, probe:'error', fingerprint:null },
+    redAttempts:[{ exit:1, durationMs:2, error:'auth' }], blueAttempts:[], reproduced:false, uncertain:false, patch:null,
+    score:{ checks:[false,true],digest:'a'.repeat(64) } };
+  const measured = metrics(proof,[true,false],true);
+  assert.equal(measured.regressions,1);
+  assert.ok(measured.falsePositive && measured.suiteFailure && measured.review);
+  assert.equal(measured.redUsage.unreported,1);
+  assert.equal(metrics({ ...proof,observed:null },[],false).falsePositive,false);
+  assert.equal(metrics(proof,[],false).redUsage.attempts,0);
+});

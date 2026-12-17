@@ -1,5 +1,48 @@
 # Nemesis
 
+## Six-hour hackathon portfolio
+
+Use ordinary Windows PowerShell, Node 24.12+, Git for Windows, the existing sibling testbed and local Linux Docker Desktop. Use a **new ID** for a shift, not a rehearsal ID. The following commands authorize public model traffic and may incur charges; omit `-Tirion` for deterministic offline workers.
+
+```powershell
+# First checkout, one trial per policy
+.\scripts\mvp.ps1 -Id practice01 -Portfolio -Tirion
+# Autonomous portfolio; use this exact same command to resume
+.\scripts\mvp.ps1 -Id night01 -Portfolio -Tirion -Shift
+```
+
+`-Portfolio` selects the new manager. Keep the computer awake. It runs for **up to** six hours, stops when the catalogue is exhausted, and never loops over solved tasks to fill time. Read [the run contract and dashboard fields](docs/PORTFOLIO.md) and [rehearsal evidence](docs/HANDOVER.md) before starting. No automatic PRs or Cloud acceptance.
+
+## Hackathon MVP: public checkout demo
+
+1. Start Docker Desktop in Linux mode. Use ordinary Windows PowerShell in this checkout, with Node 24.12+ and npm, Git for Windows and the sibling `..\nemesis-testbed` checkout containing `aa67125`. Use the default local engine, not an operator shell.
+2. Run `.\scripts\mvp.ps1 -Id demo01` for one offline trial. The launcher installs missing tools from the lockfile, builds or reuses the public dependency image, checks isolation, then runs Red, Blue and an independent API comparison. A cold install/build requires registry access; candidate code runs without networking.
+3. For an autonomous run, use `.\scripts\mvp.ps1 -Id demo01 -Shift` and leave the machine awake. The same command resumes after interruption. It keeps the first deadline, not another six hours. You may start directly with this command instead of step 2.
+
+The summary reports **public checks passed**, strategy history and `cloud: not-submitted`. Offline Red generates Vitest probes from known failing cases; Blue searches small edits. To use configured Tirion models instead, add `-Tirion` from the first invocation with a fresh ID. That authorizes sending the synthetic public sources, tests and prompts to your providers and may incur charges. Neither mode publishes a branch or accepts a patch.
+
+This is a separate Fastify fixture, **not** the private testbed. All 16 cases are visible and guide selection. Overfitting is possible; a perfect score is neither hidden-test evidence nor a SonarQube gate. See [scope, recovery and limits](docs/OPERATOR.md) and [measured results](docs/HANDOVER.md).
+
+## Phase 2: bounded TypeScript projects
+
+Read [the handover](docs/HANDOVER.md), [adapter and image contract](docs/TARGET_ADAPTER.md), [hosted SonarQube setup](docs/TOOL_INTEGRATION.md#phase-2-hosted-sonarqube) and [candidate policy](docs/CANDIDATE_ANALYSIS.md) before running. This is **not yet a live-verified benchmark**. The separate [testbed specification](docs/TESTBED_SPEC.md) is public; private evaluation material does not belong here.
+
+```powershell
+npm.cmd ci --ignore-scripts
+npm.cmd run typecheck
+npm.cmd run coverage
+# After reviewing and authorizing every public input and the pinned local Linux image:
+npm.cmd run project -- --authorize-source $absoluteCheckout $approvedSha $shiftId $imageDigest 'Public business invariant'
+```
+
+The last command transmits reviewed public source, tests and the requirement to Tirion models. Use nonsecret inputs only. It does not publish by default. No Docker means no executable project proof and no host fallback. Only after authorizing external writes to `SiddharthMadhavan/nemesis-testbed`, append `--publish-draft` **on the first invocation** with a repository-scoped `GITHUB_TOKEN` injected by the operator. This can create up to two unmerged drafts targeting `main`. Use `SONAR_TOKEN` for independent REST reads when needed; `SONARQUBE_TOKEN` is separate Blue MCP authentication. Never put tokens in arguments. Exit 0 means accepted evidence, 2 human review, 1 rejection or execution error. Reuse the same inputs, shift ID and local databases on restart.
+
+### Independent evaluation
+
+See the [Windows operator runbook](docs/OPERATOR.md) before creating any private data. The dedicated local operator runs a reviewed copy of the evaluator outside both checkouts. The controller opts into independent scoring by setting `$env:NEMESIS_EVALUATOR = 'operator'` before starting the shift. This mode cannot be removed on restart. It requires a signed aggregate for the complete final source snapshot as well as the existing public checks and revision-specific Cloud gate. Lower scores or missing evidence cannot pass. The evaluator never sends private cases or expected results to the repair workers.
+
+For a live worker-boundary check, build the public dependency image and run `node --import tsx scripts/check-isolation.ts <image-ID>`; [recorded checks](docs/TARGET_ADAPTER.md) distinguish real Docker evidence from synthetic HTTP service tests. No private benchmark is included in this repository.
+
 ## Phase 1: one bounded shift
 
 Start with [the implementation plan](docs/IMPLEMENTATION_PLAN.md), [live runbook and limitations](docs/BENCHMARKING.md), and [tool/authentication notes](docs/TOOL_INTEGRATION.md). The new entry point is `npm run smoke -- demo-01`, **not** `npm start`. It calls real models through headless Tirion and can incur provider charges. No Vortex, auto-merge or target writes. A local pass with no matching SonarQube Cloud result is `human-review`, not acceptance.
