@@ -50,8 +50,23 @@ export function App() {
       {feed.offline && <button onClick={() => feed.select(':demo')}>Open demo</button>}</div>;
 }
 
+const crtKey = 'nemesis.crt';
+function useCrt() {
+  const [enabled,setEnabled] = useState(() => {
+    try { return globalThis.window?.localStorage.getItem(crtKey) !== 'off'; }
+    catch { return true; }
+  });
+  function toggle() {
+    setEnabled(!enabled);
+    try { window.localStorage.setItem(crtKey,enabled ? 'off' : 'on'); }
+    catch { /* Storage is optional in restricted browser profiles. */ }
+  }
+  return { enabled,toggle };
+}
+
 type ConsoleProps = ReturnType<typeof useFeed> & { run:Run };
 export function Console({ run, example, offline, select, ids }:ConsoleProps) {
+  const crt = useCrt();
   const [station,setStation] = useState(0);
   const [now,setNow] = useState(Date.now);
   const [cursor,seek] = useState<number | null>(null);
@@ -92,8 +107,11 @@ export function Console({ run, example, offline, select, ids }:ConsoleProps) {
     if (elapsed >= total) scrub(0);
     play(!playing);
   }
-  return <main>
+  return <main className={crt.enabled ? 'crt' : ''}>
     <header className="mast"><div className="brand"><Mark/><h1>Nemesis</h1><i aria-hidden="true">{'//'}</i><b>Night shift control</b></div>
+      <button className="switch" aria-label="CRT effects" aria-pressed={crt.enabled} onClick={crt.toggle}>
+        <span aria-hidden="true"/> CRT {crt.enabled ? 'On' : 'Off'}
+      </button>
       <div className="source"><span className={`badge ${source === 'Live snapshot' ? 'green' : ''}`}>{running ? <Radio/> : <History/>}{source}</span>
         <label className="picker"><select aria-label="Run" value={example ? (run.team ? ':teams' : ':demo') : run.id} onChange={e => select(e.target.value)}>
           {ids.map(id => <option key={id}>{id}</option>)}<option value=":demo">Training demo</option><option value=":teams">Team demo</option></select><ChevronDown size={16}/></label>
@@ -110,7 +128,7 @@ export function Console({ run, example, offline, select, ids }:ConsoleProps) {
             {[1,5,20,60,300].map(n => <option key={n} value={n}>{n}×</option>)}</select></div>}
     </div>
     {offline && <div className="warning" role="status">Telemetry disconnected · retrying automatically · {example ? 'synthetic demo' : 'last available snapshot'}</div>}
-    <Screen {...view}/>
+    <div className="station" key={station}><Screen {...view}/></div>
     <footer><span>Nemesis / {example ? 'Synthetic data' : run.rehearsal ? 'Paired rehearsal' : 'Public portfolio'}</span><div/><span>Read only &nbsp; // &nbsp; Telemetry v{run.version}</span></footer>
   </main>;
 }
