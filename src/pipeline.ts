@@ -83,6 +83,7 @@ function work(c:Context,t:Ticket,job:Job) {
       try {
         receipt = await executeAssignment({...c,arm:job.input,scenario:t.lane.scenario},job.assignment,job.record,job.workspace);
       } catch { /* No retry for missing, ambiguous or drifted worker evidence. */ }
+      finally { c.ledger.executing.delete(job.record.id); }
     }
     const finished = c.api.now();
     return {kind:'finish',trialId:t.pending.trialId,id:job.record.id,receipt,finished,at:finished};

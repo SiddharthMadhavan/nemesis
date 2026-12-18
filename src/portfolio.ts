@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { runOmegaDurableTaskEpoch, SqliteOmegaDurableTaskJournalStore } from '@future-agi/omega-core';
@@ -7,7 +8,8 @@ import { createStore, publicChecks } from '../fixtures/store.js';
 import { attemptLimit, Endurance } from './endurance.js';
 import { Id } from './contracts.js';
 import { gain, workers } from './demo.js';
-import { canonical, shiftMs, type Snapshot } from './evaluation.js';
+import { defaultHours, hourMs, shiftHours } from './portfolio-limits.js';
+import { canonical, type Snapshot } from './evaluation.js';
 import { inspectProject, patchedSources } from './project.js';
 import { runProjectShift } from './project-shift.js';
 import { planTrial, policies, type Policy, type Plan } from './strategy.js';
@@ -20,14 +22,14 @@ import type { Verification } from './revalidate.js';
 import { allocate, teamWave } from './teams.js';
 import { teamLimits, type Limits, type TeamRecord, type WorkerRecord } from './team-telemetry.js';
 
-type Options = { directory:string; id:string; image:string; live:boolean; rehearsal:boolean; team?:Partial<Limits>; maxAttempts?:number; calibration?:boolean; legacy?:boolean; pipeline?:boolean; queueCapacity?:number };
+type Options = { directory:string; id:string; image:string; live:boolean; rehearsal:boolean; team?:Partial<Limits>; maxAttempts?:number; calibration?:boolean; legacy?:boolean; pipeline?:boolean; queueCapacity?:number; hours?:number };
 const runtime = { now:Date.now, createStore, inspectProject, runProjectShift, publicChecks, scenarios:commerce };
 type Runtime = typeof runtime & Pick<Verification,'checkProject'>;
 type Arm = { policy:Policy; files:Snapshot; checks:boolean[]; local:Observation[] };
 const count = (checks:boolean[]) => checks.filter(Boolean).length;
 
 // Each decision has its own stable epoch. Reconstruct from immutable receipts, not the dashboard.
-export function portfolioCheckpoints(journal: SqliteOmegaDurableTaskJournalStore, id:string) {
+export function portfolioCheckpoints(journal: SqliteOmegaDurableTaskJournalStore, id:string, observed?:(key:string) => void) {
   return async function checkpoint<T>(epochId:string, work:() => T | Promise<T>): Promise<T> {
     const receipt = await runOmegaDurableTaskEpoch({ taskId:digest(`portfolio:${id}`), epochId, journal,
       claimLeaseMs: 25 * 60_000, steps:[{ stepKind:'activity', stepId:'record', handler:async () => {
@@ -39,6 +41,7 @@ export function portfolioCheckpoints(journal: SqliteOmegaDurableTaskJournalStore
         typeof result.payload !== 'string' || digest(result.payload) !== result.hash) {
       throw Error(`Incomplete portfolio checkpoint ${epochId}; preserve the journal and resume the same ID`);
     }
+    observed?.(epochId);
     return JSON.parse(result.payload) as T;
   };
 }
@@ -67,10 +70,21 @@ async function execute(api:Runtime, options:Options, scenario:Scenario, arm:Arm,
   return { files, checks, row };
 }
 
+function gitRevision() {
+  try {
+    const sha = execFileSync('git',['rev-parse','--verify','HEAD^{commit}'],{
+      cwd:new URL('../',import.meta.url),encoding:'utf8',stdio:['ignore','pipe','ignore'],timeout:5000,
+    }).trim();
+    return /^[0-9a-f]{40}$/.test(sha) ? sha : null;
+  } catch { return null; }
+}
+
 export async function runPortfolio(options:Options, api:Runtime = runtime) {
   const { directory, image, live, rehearsal } = options;
   const id = Id.max(40).parse(options.id);
   if (!/^sha256:[0-9a-f]{64}$/.test(image)) throw Error('Expected immutable image ID');
+  const hours = shiftHours(options.hours === undefined ? defaultHours : options.hours);
+  if (rehearsal && options.hours !== undefined) throw Error('Shift hours require a full portfolio shift');
   const asyncMode = !!options.pipeline;
   if (asyncMode && (options.legacy || options.calibration)) throw Error('Pipeline uses its own calibration and catalogue');
   if (!asyncMode && options.queueCapacity !== undefined) throw Error('Queue capacity requires pipeline mode');
@@ -90,19 +104,27 @@ export async function runPortfolio(options:Options, api:Runtime = runtime) {
   const budgeted = asyncMode || options.maxAttempts !== undefined || options.calibration || selected === commerce;
   const binding = digest(JSON.stringify(['portfolio-v1', catalogue, image, live, routes, rehearsal, ...(team ? ['teams-v1', team.limits] : []),
     ...(asyncMode ? ['pipeline-v1',capacity] : []),
-    ...(budgeted ? ['attempts-v1',maximum,!!options.calibration] : [])]));
+    ...(budgeted ? ['attempts-v1',maximum,!!options.calibration] : []),
+    ...(hours === defaultHours ? [] : ['hours-v1',hours])]));
   mkdirSync(directory, { recursive:true });
   const file = join(directory, 'portfolio-omega.sqlite');
   const journal = await SqliteOmegaDurableTaskJournalStore.open(file);
   let evidence:Endurance | undefined;
-  const checkpoint = portfolioCheckpoints(journal, id);
+  let latest:string|null = null;
+  const checkpoint = portfolioCheckpoints(journal,id,key => { latest = key; });
   try {
-    const start = await checkpoint('start', () => ({ binding, at:api.now() }));
-    if (start.binding !== binding) throw Error('Portfolio binding changed');
-    const deadline = start.at + shiftMs;
+    const commit = api === runtime ? gitRevision() : null;
+    const start = await checkpoint<{ binding:string; at:number; deadline?:number; commit?:string|null }>('start', () => {
+      const at = api.now();
+      return { binding, at, deadline:at+hours*hourMs, commit };
+    });
+    // Older six-hour journals persisted only the start. Never move their deadline on restart.
+    const deadline = start.deadline ?? start.at+defaultHours*hourMs;
+    if (start.binding !== binding || deadline !== start.at+hours*hourMs) throw Error('Portfolio binding changed');
     const ledger = new Endurance(file,id,maximum,api.now,deadline);
     evidence = ledger;
-    ledger.start(start.at,binding);
+    ledger.start(start.at,binding,{mode:live ? 'tirion' : 'offline',rehearsal,image,...team?.limits,
+      capacity:asyncMode ? capacity : undefined,commit:start.commit ?? null});
     const history:Observation[] = [];
     const results: { scenario:string; id:string; policy:Policy; initial:number; passed:number; trials:number }[] = [];
     let pipeline:Context | undefined;
@@ -122,6 +144,11 @@ export async function runPortfolio(options:Options, api:Runtime = runtime) {
       const context:Context = { id,api:pooledVerification(api),checkpoint,capacity,team,history,ledger,live,rehearsal,image,directory,deadline,
         catalogue,scenarios:selected,lanes:[],tickets:new Map(),transfers:[],review:false };
       pipeline = context;
+      ledger.observe(commit,() => {
+        const open = [...context.tickets.values()];
+        return {scenarios:[...new Set(open.map(t => t.pending.scenario))],
+          queueDepth:open.filter(t => t.transfer && !t.transfer.consumers.length).length,checkpoint:latest};
+      },api === runtime);
       const publish = (status:string,at:number) => {
         while (results.length < context.lanes.length) results.push(context.lanes[results.length].result);
         return dashboard(status,at);

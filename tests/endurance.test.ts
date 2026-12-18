@@ -50,6 +50,44 @@ test('attempt claims precede dispatch, charge exit 75 and missing usage, survive
   } finally { db.close(); }
 });
 
+test('continuity uses actual clock samples and never backfills a restart gap or a completed replay',t => {
+  t.mock.timers.enable({apis:['setInterval']});
+  const {open,file} = setup(t);
+  const snap = () => ({scenarios:['commerce-001'],queueDepth:1,checkpoint:'queue-3'});
+  const session = open();
+  session.start(100,'a'.repeat(64));
+  const listeners = process.listenerCount('SIGINT');
+  session.observe(null,snap,true);
+  session.workerStart('adaptive','worker','b'.repeat(64),101);
+  t.mock.timers.tick(59_999);
+  session.close();
+  assert.equal(process.listenerCount('SIGINT'),listeners);
+  t.mock.timers.tick(120_000);
+  const restarted = open();
+  restarted.observe(null,snap);
+  restarted.workerStart('adaptive','new-worker','b'.repeat(64),102);
+  t.mock.timers.tick(60_000);
+  restarted.executing.clear();
+  t.mock.timers.tick(60_000);
+  restarted.stop('exhausted',200);
+  restarted.close();
+  const replay = open();
+  replay.observe(null,snap);
+  replay.close();
+  const db = new DatabaseSync(file,{readOnly:true});
+  try {
+    const rows = db.prepare('SELECT kind,detail FROM portfolio_events ORDER BY seq').all();
+    assert.equal(rows.filter(r => r.kind === 'coordinator-start').length,2);
+    const beats = rows.filter(r => r.kind === 'heartbeat').map(r => JSON.parse(String(r.detail)));
+    assert.equal(beats.length,2);
+    assert.deepEqual(beats[0].activeWorkers,['new-worker']);
+    assert.deepEqual(beats[1].activeWorkers,[]);
+    assert.equal(beats[0].pid,process.pid);
+    assert.equal(beats[1].checkpoint,'queue-3');
+    assert.ok(beats[1].uptimeMs >= beats[0].uptimeMs);
+  } finally { db.close(); }
+});
+
 test('simultaneous claimants cannot exceed a share and a lost response is never a refund', async t => {
   const { open } = setup(t);
   const ledger = open();

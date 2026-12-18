@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { maximumAttempts } from './portfolio-limits.js';
 import { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
@@ -26,7 +27,42 @@ export class Endurance {
         UNIQUE(run,kind,subject));
       CREATE INDEX IF NOT EXISTS portfolio_usage ON portfolio_events(run,kind,policy);`);
   }
-  close() { this.db.close(); }
+  readonly executing = new Set<string>();
+  private stopObservation?:() => void;
+  close() {
+    try { this.stopObservation?.(); } finally { this.db.close(); }
+  }
+  private stopped() {
+    return !!this.db.prepare("SELECT 1 FROM portfolio_events WHERE run=? AND kind='stop'").get(this.id);
+  }
+  // This is a process observer, not a scheduler. No synthetic catch-up ticks after suspension.
+  observe(commit:string|null, snapshot:() => { scenarios:string[]; queueDepth:number; checkpoint:string|null },
+    signals = false) {
+    if (this.stopped() || this.stopObservation) return;
+    const session = randomUUID();
+    const stamp = () => ({pid:process.pid,uptimeMs:Math.floor(process.uptime()*1000)});
+    this.append('coordinator-start',session,this.now(),{...stamp(),commit});
+    const completed = this.db.prepare("SELECT count(*) AS n FROM portfolio_events WHERE run=? AND kind='finish'");
+    let index = 0;
+    const timer = setInterval(() => {
+      try {
+        this.append('heartbeat',`${session}-${index++}`,this.now(),{session,...stamp(),...snapshot(),
+          activeWorkers:[...this.executing],completedAssignments:Number(completed.get(this.id)!.n)});
+      } catch { console.warn('Heartbeat not recorded'); }
+    },60_000).unref();
+    const interrupt = () => {
+      try {
+        this.append('intervention',session,this.now(),{action:'SIGINT'});
+        this.append('coordinator-end',session,this.now(),{...stamp(),reason:'interrupt'});
+      } finally { process.exit(130); }
+    };
+    if (signals) process.once('SIGINT',interrupt);
+    this.stopObservation = () => {
+      clearInterval(timer);
+      if (signals) process.off('SIGINT',interrupt);
+      this.append('coordinator-end',session,this.now(),{...stamp(),reason:this.stopped() ? 'terminal' : 'incomplete'});
+    };
+  }
   private append(kind:string,subject:string,at:number,detail:object,policy?:Policy) {
     this.db.prepare(`INSERT INTO portfolio_events(run,at,kind,policy,subject,detail) VALUES(?,?,?,?,?,?)
       ON CONFLICT(run,kind,subject) DO NOTHING`).run(this.id,at,kind,policy ?? null,subject,JSON.stringify(detail));
@@ -63,7 +99,10 @@ export class Endurance {
       };
     };
   }
-  start(at:number,binding:string) { this.append('start',this.id,at,{binding,deadline:this.deadline,maximum:this.maximum}); }
+  start(at:number,binding:string,config?:{mode:'offline'|'tirion'; rehearsal:boolean; image:string;
+    red?:number; blue?:number; capacity?:number; commit:string|null}) {
+    this.append('start',this.id,at,{binding,deadline:this.deadline,maximum:this.maximum,config});
+  }
   baseline(name:string,hash:string,passed:number) { this.append('baseline',name,this.now(),{hash,passed}); }
   plan(id:string,policy:Policy,scenario:string,at:number) { this.append('plan',id,at,{scenario},policy); }
   wave(policy:Policy,workers:WorkerRecord[]) {
@@ -76,6 +115,7 @@ export class Endurance {
   }
   workerStart(policy:Policy,id:string,revision:string,at:number) {
     this.append('worker-start',id,at,{revision},policy);
+    this.executing.add(id);
   }
   transfer(policy:Policy,producer:string,revision:string,queued:number) {
     this.append('queued',producer,queued,{revision},policy);

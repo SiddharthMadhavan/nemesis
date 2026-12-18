@@ -12,9 +12,11 @@ param(
   [ValidateRange(1,16)][int]$QueueCapacity,
   [switch]$Legacy,
   [ValidateRange(2,20000)][int]$MaxAttempts,
+  [ValidatePattern('^[1-8]$')][string]$Hours,
   [switch]$Shift
 )
 $ErrorActionPreference = 'Stop'
+if ($PSBoundParameters.ContainsKey('Hours') -and (!$Portfolio -or !$Shift)) { throw '-Hours requires -Portfolio -Shift' }
 $hasLimit = $PSBoundParameters.ContainsKey('MaxAttempts')
 $hasCapacity = $PSBoundParameters.ContainsKey('QueueCapacity')
 if ($hasCapacity -and !$Pipeline) { throw '-QueueCapacity requires -Pipeline' }
@@ -84,6 +86,7 @@ try {
     if ($Teams) { $teamArgs = @('teams', $RedWorkers, $BlueWorkers) }
     if ($Pipeline) { $teamArgs += @('pipeline', $QueueCapacity) }
     if ($hasLimit) { $teamArgs += @('attempts', $MaxAttempts) }
+    if ($Hours) { $teamArgs += @('hours', $Hours) }
     node --import tsx scripts/portfolio.ts $Id $image $mode $budget @teamArgs
   } else {
     node --import tsx scripts/demo.ts $Id $image $mode $budget

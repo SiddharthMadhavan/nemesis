@@ -1,4 +1,4 @@
-import { armCapacity, commerceName, maximumAttempts, scenarioCapacity, trialCapacity, trialsPerPolicy } from '../src/portfolio-limits.js';
+import { armCapacity, commerceName, hourMs, shiftHours, maximumAttempts, scenarioCapacity, trialCapacity, trialsPerPolicy } from '../src/portfolio-limits.js';
 import { z } from 'zod';
 import { teamRecord, type WorkerRecord } from '../src/team-telemetry.js';
 import { Attempt, Digest, Id } from '../src/contracts.js';
@@ -160,7 +160,7 @@ function validIssuance(run:Run, arms:Set<string>, jobs:Map<string,WorkerRecord>,
 }
 
 function consistent(run:Run) {
-  if (run.deadline - run.started !== 21_600_000) return false;
+  shiftHours((run.deadline-run.started)/hourMs);
   if (run.pipeline ? run.active || !run.team : Boolean(run.active) !== (run.status === 'running')) return false;
   const arms = new Map(run.results.map(arm => [`${arm.scenario}:${arm.policy}`, { ...arm, score:arm.initial, n:0 }]));
   if (arms.size !== run.results.length || (run.status === 'attempt-budget' && !run.budget)) return false;

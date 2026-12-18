@@ -6,6 +6,7 @@ import { clock, historicalDraft, pad, rewards, startOf, sum, utc, type Frame } f
 import type { Row } from './schema.js';
 import type { WorkerRecord } from '../src/team-telemetry.js';
 import { Workers } from './Workers.js';
+import { hourMs } from '../src/portfolio-limits.js';
 import { Pipeline } from './Pipeline.js';
 
 export function Control(view:View) {
@@ -14,7 +15,7 @@ export function Control(view:View) {
   return <div className="shift">
     <CommandMap view={view}/>
     <Pipeline frame={frame}/>
-    <div className="elapsed"><small>Shift elapsed / 6h</small><Timer ms={frame.elapsed}/></div>
+    <div className="elapsed"><small>Shift elapsed / {(run.deadline-run.started)/hourMs}h</small><Timer ms={frame.elapsed}/></div>
     <div className="operations"><Stats frame={frame}/>
       <div className="checks">{arm ? <><small>{arm.scenario} · {arm.policy}</small>
         <span>Checks {arm.initial} → <b className="green">{arm.passed}/16</b></span></> : 'No benchmark baseline recorded.'}</div>

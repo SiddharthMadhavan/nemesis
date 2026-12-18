@@ -263,6 +263,27 @@ test('paired multi-scenario scheduling carries eligible work across scenario bou
   } finally { ledger.close(); }
 });
 
+test('eight-hour pipeline: 410 claims per policy, recovery preserves the first deadline and stop',async t => {
+  const {api,options,read,calls} = setup(t);
+  const config = {...options,hours:8,maxAttempts:820,queueCapacity:6,team:{red:3,blue:3},rehearsal:false};
+  let now = 1_000;
+  api.now = () => now;
+  const execute = api.runProjectShift;
+  api.runProjectShift = async input => {
+    now = 1_000+28_800_000;
+    return execute(input);
+  };
+  const result = await runPortfolio(config,api);
+  assert.equal(result.status,'budget');
+  assert.equal(read().deadline,28_801_000);
+  assert.equal(read().budget!.maximum/2,410);
+  const count = calls.length;
+  now += shiftMs;
+  assert.deepEqual(await runPortfolio(config,api),result);
+  await assert.rejects(runPortfolio({...config,hours:undefined},api),/binding/);
+  assert.equal(calls.length,count);
+});
+
 test('bad limits, altered input and incompatible launch modes cannot dispatch',async t => {
   const {api,options,calls} = setup(t);
   for (const change of [{pipeline:false,queueCapacity:1},{queueCapacity:17},{queueCapacity:0},{team:{red:5}},
