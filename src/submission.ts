@@ -95,7 +95,7 @@ function summary(id:string,events:TimelineEvent[]) {
   const {maximum,deadline,config,binding} = start.parse(first.detail);
   const hours = shiftHours((deadline-first.at)/hourMs);
   const stop = select('stop')[0];
-  const last = events.reduce((a,b) => a.at > b.at ? a : b);
+  const last = events.reduce((a,b) => a.at > b.at ? a : b,first);
   const sessions = select('coordinator-start');
   const ends = new Map(select('coordinator-end').map(e => [e.subject,e]));
   const beats = select('heartbeat');

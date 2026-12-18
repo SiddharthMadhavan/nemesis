@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { runOmegaDurableTaskEpoch, SqliteOmegaDurableTaskJournalStore } from '@future-agi/omega-core';
@@ -10,6 +9,7 @@ import { Id } from './contracts.js';
 import { gain, workers } from './demo.js';
 import { defaultHours, hourMs, shiftHours } from './portfolio-limits.js';
 import { canonical, type Snapshot } from './evaluation.js';
+import { git } from './git.js';
 import { inspectProject, patchedSources } from './project.js';
 import { runProjectShift } from './project-shift.js';
 import { planTrial, policies, type Policy, type Plan } from './strategy.js';
@@ -72,9 +72,7 @@ async function execute(api:Runtime, options:Options, scenario:Scenario, arm:Arm,
 
 function gitRevision() {
   try {
-    const sha = execFileSync('git',['rev-parse','--verify','HEAD^{commit}'],{
-      cwd:new URL('../',import.meta.url),encoding:'utf8',stdio:['ignore','pipe','ignore'],timeout:5000,
-    }).trim();
+    const sha = git(['rev-parse','--verify','HEAD^{commit}'],join(import.meta.dirname,'..')).trim();
     return /^[0-9a-f]{40}$/.test(sha) ? sha : null;
   } catch { return null; }
 }
