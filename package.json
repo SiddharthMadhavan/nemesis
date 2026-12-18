@@ -8,6 +8,7 @@
     "shift": "tsx scripts/shift.ts",
     "project": "tsx scripts/project.ts",
     "build": "vite build dashboard",
+    "evidence": "tsx scripts/export-evidence.ts",
     "validate:commerce": "tsx scripts/validate-commerce.ts",
     "dashboard": "npm run build && tsx scripts/dashboard.ts",
     "typecheck": "tsc --noEmit",
