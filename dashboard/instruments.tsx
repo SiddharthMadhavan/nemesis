@@ -1,10 +1,10 @@
 import { useState, type ReactNode } from 'react';
-import { Activity, ArrowRight, Bug, ChevronDown, Cpu, Crosshair, ListFilter, ShieldCheck, Terminal, Timer as Watch, TriangleAlert, Wrench, type LucideIcon } from 'lucide-react';
-import { Timer } from './Art.js';
+import { Bug, ChevronDown, Cpu, ListFilter, ShieldCheck, Terminal, TriangleAlert, Wrench, type LucideIcon } from 'lucide-react';
 import { AgentGraph } from './AgentGraph.js';
 import { historicalDraft, pad, startOf, utc, type Frame } from './playback.js';
 import type { Run } from './schema.js';
 import { workerEvents } from './Workers.js';
+import { Pipeline } from './Pipeline.js';
 
 export type View = { run:Run; frame:Frame; stale:boolean; offline:boolean; demo:boolean; playing?:boolean; seekRevision?:number };
 export function Panel({ title, icon:Icon, extra, children, styleName = '' }:{ title:string; icon:LucideIcon; extra?:ReactNode; children:ReactNode; styleName?:string }) {
@@ -25,34 +25,20 @@ export function Stats({ frame:f }:{ frame:Frame }) {
 export function stateLabel({ frame:f, offline, stale }:View) {
   if (offline) return 'Disconnected';
   if (stale) return 'Last dispatch';
-  if (f.active && f.status === 'playback') return 'Replay';
+  if (f.pipeline && f.status === 'running') return 'Pipeline open';
+  if ((f.active || f.pipeline?.pending.length) && f.status === 'playback') return 'Replay';
   if (f.active) return f.team ? 'Wave open' : 'Dispatched';
   if (f.status === 'human-review') return 'Review';
   return f.status === 'playback' ? 'Standby' : 'Stand down';
 }
 export function Topology({ view, omega=false }:{ view:View; omega?:boolean }) {
-  return <Panel title={omega ? 'Worker topology' : 'Mission topology'} icon={Crosshair} extra={<span className="tag">Read only</span>} styleName="topology">
+  return <section className="panel topology">
     <AgentGraph view={view}/>
+    <Pipeline frame={view.frame}/>
     {!omega && <Stats frame={view.frame}/>}
-  </Panel>;
+  </section>;
 }
 
-export function ShiftClock({ frame, run } :View) {
-  const percent = Math.min(100,100 * frame.elapsed / (run.deadline - run.started));
-  return <Panel title="Shift elapsed" icon={Watch} extra={<span className="tag">{percent.toFixed(1)}% &nbsp; / &nbsp; 6H</span>} styleName="timer">
-    <div className="padded"><Timer ms={frame.elapsed}/><Meter value={Math.floor(percent * .6)} max={60}/>
-      <div className="scale"><span>00:00</span><span>03:00</span><span>06:00</span></div></div>
-  </Panel>;
-}
-export function Correctness({ frame:{ arm, active, team } }:View) {
-  return <Panel title="Correctness" icon={Activity} extra={<span className="tag">Public checks</span>} styleName="score">
-    {arm ? <div className="padded"><div className="score-meta"><b>{arm.scenario} / {arm.policy}</b><span>{team ? 'Wave' : 'Trial'} {pad(arm.trials + Number(!!active))}</span></div>
-      <div className="scores"><span><small>Initial</small>{arm.initial}<em>/16</em></span><ArrowRight/>
-        <span className="green"><small>Current</small>{arm.passed}<em>/16</em></span>
-        <b className="green">+{arm.passed - arm.initial}</b></div><div className="green"><Meter value={arm.passed}/></div></div>
-      : <p>No benchmark baseline recorded.</p>}
-  </Panel>;
-}
 export function eventsFor({ run, frame }:View) {
   const events = [{ at:run.started, source:'Omega', text:`Portfolio opened · ${run.mode} / ${run.rehearsal ? 'rehearsal' : 'shift'}` }];
   for (const t of frame.history) {
@@ -72,7 +58,17 @@ export function eventsFor({ run, frame }:View) {
   }
   if (active && !frame.team) events.push({ at:frame.status === 'playback' ? startOf(run.history[frame.history.length]) : run.started + run.elapsedMs,
     source:'Omega', text:`${active.scenario} / ${active.policy} · plan dispatched · ${active.plan.red} → ${active.plan.blue}` });
-  if (!active && frame.status !== 'playback') events.push({ at:run.started + frame.elapsed, source:'Omega', text:`Portfolio closed · ${frame.status} · ${frame.history.length} ${frame.team ? 'waves' : 'trials'} recorded` });
+  if (frame.pipeline) {
+    const workers = new Map(frame.team?.workers.map(w => [w.id,w]));
+    for (const t of frame.pipeline.transfers) {
+      events.push({ at:t.queued, source:'Red', text:`${t.producer} · finding queued · source ${t.revision.slice(0,12)}` });
+      for (const id of t.consumers) {
+        events.push({ at:workers.get(id)!.dispatched!, source:'Blue', text:`Transfer · ${t.producer} → ${id} · source ${t.revision.slice(0,12)}` });
+      }
+      if (t.closed !== undefined) events.push({ at:t.closed, source:'Omega', text:`${t.producer} · transfer closed · ${t.consumers.length} Blue dispatches` });
+    }
+  }
+  if (frame.status !== 'running' && frame.status !== 'playback') events.push({ at:run.started + frame.elapsed, source:'Omega', text:`Portfolio closed · ${frame.status} · ${frame.history.length} ${frame.team ? 'waves' : 'trials'} recorded` });
   return events.reverse().sort((a,b) => b.at-a.at);
 }
 export function FeedPanel({ view }:{ view:View }) {
@@ -80,11 +76,15 @@ export function FeedPanel({ view }:{ view:View }) {
   const events = eventsFor(view).filter(e => filter === 'All' || filter === e.source);
   const select = <label className="filter"><ListFilter size={14}/><select value={filter} aria-label="Filter events" onChange={e => setFilter(e.target.value)}>
     {['All','Red','Blue','Omega','Quality'].map(s => <option key={s} value={s}>{s} events</option>)}</select><ChevronDown size={13}/></label>;
-  return <Panel title="Event feed" icon={Terminal} extra={select} styleName="feed">
+  const latest = events[0];
+  return <details className="ticker"><summary><Terminal size={17}/><b>Events · {events.length}</b>
+    {latest && <><time>{utc(latest.at)} UTC</time><span className={latest.source.toLowerCase()}>{latest.source}</span></>}
+    <span>{latest?.text ?? 'No matching events'}</span><ChevronDown size={18}/></summary>
+    <Panel title="Event feed" icon={Terminal} extra={select} styleName="feed">
     <div className="log" role="region" aria-label="Recorded events">{events.map((e,i) => <div className="event" key={`${e.at}-${i}`}>
       <time>{utc(e.at)} UTC</time><b className={e.source.toLowerCase()}>{e.source === 'Omega' && <Cpu size={12}/>} {e.source}</b><span>{e.text}</span>
     </div>)}{!events.length && <p>No matching events at this point.</p>}</div>
-  </Panel>;
+  </Panel></details>;
 }
 
 export function Gate({ run, frame }:View) {

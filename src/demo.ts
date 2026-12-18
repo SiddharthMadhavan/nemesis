@@ -8,6 +8,8 @@ import { Id } from './contracts.js';
 import { inspectProject, patchedSources } from './project.js';
 import { runProjectShift } from './project-shift.js';
 import { Tirion } from './tirion.js';
+import type { PublicCase } from '../fixtures/store.js';
+import type { MeterFactory } from './endurance.js';
 
 const reds = ['boundaries', 'money'] as const;
 const blues = ['comparisons', 'rounding'] as const;
@@ -49,7 +51,7 @@ export function gain(before: boolean[], after: boolean[], index: number) {
     before.every((passed, i) => !passed || after[i]);
 }
 
-export function demoProbe(index: number, cases = examples) {
+export function demoProbe(index: number, cases:PublicCase[] = examples) {
   const { request, fields, status } = cases[index];
   return `import {test,expect} from 'vitest';
 import {buildApp} from '../src/app.js';
@@ -58,31 +60,40 @@ test('checkout contract',async () => {
   try {
     const response = await app.inject(${JSON.stringify(request)});
     expect(response.statusCode).toBe(${status});
-    expect(response.json()).toMatchObject(${JSON.stringify(fields)});
+    ${typeof request.payload.coupon === 'boolean' ? `expect(response.json()).toMatchObject(${JSON.stringify(fields)});` :
+      `for (const [key,value] of Object.entries(${JSON.stringify(fields)})) expect(response.json()[key]).toBe(value);`}
   } finally { await app.close(); }
 });`;
 }
 
 // Offline rehearsal uses generic single-token mutations, not a reference implementation.
-export function mutation(files: Snapshot, strategy: Blue, index: number, attempt: number, cases = examples) {
+export function mutation(files: Snapshot, strategy: Blue, index: number, attempt: number, cases:PublicCase[] = examples) {
   const candidates: {path: string; source: string}[] = [];
-  const { refund } = cases[index].request.payload;
-  const focus = index < 4 ? 'inventory' : refund ? 'orders' : 'pricing';
+  const { request,status } = cases[index];
+  const commerce = typeof request.payload.coupon === 'number';
+  const settlement = commerce ? index >= 12 : !!request.payload.refund;
+  const focus = index < 4 ? 'inventory' : settlement ? 'orders' : 'pricing';
   const paths = Object.keys(files).sort((a,b) => Number(b.includes(focus)) - Number(a.includes(focus)));
   for (const path of paths) {
     const text = files[path];
-    const pattern = strategy === 'comparisons' ? / (?:<=|>=|<|>) /g : /Math\.(?:floor|ceil)\(/g;
+    const rounding = commerce ? /Math\.(?:floor|ceil|round)\(/g : /Math\.(?:floor|ceil)\(/g;
+    const pattern = strategy === 'comparisons' ? / (?:<=|>=|<|>) /g : rounding;
     for (const match of text.matchAll(pattern)) {
       const op = match[0];
-      const replacement = strategy === 'rounding' ? 'Math.round(' : op.includes('=') ? op.replace('=', '') : op.trimEnd() + '= ';
-      candidates.push({ path, source: text.slice(0, match.index) + replacement + text.slice(match.index + op.length) });
+      const toggle = op.includes('=') ? op.replace('=', '') : op.trimEnd() + '= ';
+      // On rejected requests also try strict validation instead of a one-sided guard.
+      const comparisons = commerce && status >= 400 ? [' !== ',toggle] : [toggle];
+      const replacements = strategy === 'comparisons' ? comparisons : [op === 'Math.round(' ? 'Math.floor(' : 'Math.round('];
+      for (const replacement of replacements) {
+        candidates.push({ path, source: text.slice(0, match.index) + replacement + text.slice(match.index + op.length) });
+      }
     }
   }
   return candidates[attempt % candidates.length];
 }
 
 export function workers(plan: Pick<Trial, 'index' | 'red' | 'blue'>, state: Pick<State, 'history'>, live: boolean,
-  cases = examples, requirementsText = rules) {
+  cases:PublicCase[] = examples, requirementsText = rules, meter?:MeterFactory) {
   const attempts = [{ durationMs: 0, exit: 0, error: null }];
   const red = { async discoverProject() { return { attempts, output: { probe: demoProbe(plan.index, cases) } }; } };
   const previous = state.history.filter(row => row.reproduced && row.blue === plan.blue && row.index === plan.index).length;
@@ -93,8 +104,8 @@ export function workers(plan: Pick<Trial, 'index' | 'red' | 'blue'>, state: Pick
   } };
   if (!live) return { red, blue };
   const env = process.env;
-  const discovery = new Tirion({ profile: env.NEMESIS_RED_PROFILE, model: env.NEMESIS_RED_MODEL });
-  const repair = new Tirion({ profile: env.NEMESIS_BLUE_PROFILE, model: env.NEMESIS_BLUE_MODEL });
+  const discovery = new Tirion({ profile: env.NEMESIS_RED_PROFILE, model: env.NEMESIS_RED_MODEL },undefined,meter?.('red'));
+  const repair = new Tirion({ profile: env.NEMESIS_BLUE_PROFILE, model: env.NEMESIS_BLUE_MODEL },undefined,meter?.('blue'));
   return {
     red: { discoverProject: (sources: Snapshot, tests: Snapshot, requirements: string) =>
       discovery.discoverProject(sources, tests, `${requirements} Focus on ${plan.red}. Test this exact request: ${JSON.stringify(cases[plan.index].request)}.`) },

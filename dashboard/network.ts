@@ -1,13 +1,14 @@
 import type { WorkerRecord } from '../src/team-telemetry.js';
 import type { View } from './instruments.js';
-import { transmitting } from './Workers.js';
+import { currentWorkers, transmitting } from './Workers.js';
+import { callSign } from './Pipeline.js';
 
 export type Point = { x:number; y:number };
 export type Camera = Point & { zoom:number };
 export type Positions = Record<string,Point>;
 export type Division = WorkerRecord['role'];
 export type Agent = Point & {
-  id:string; title:string; status:string; width:number; height:number;
+  id:string; title:string; status:string; width:number; height:number; callSign?:string;
   kind:'omega'|'arbiter'|'manager'|'worker'; role?:Division; worker?:WorkerRecord;
 };
 export type Circuit = { from:Agent; to:Agent; dispatch:boolean; result:boolean };
@@ -20,8 +21,7 @@ export function workerState(w:WorkerRecord) {
   return w.outcome ?? (w.dispatched === undefined ? 'Spawned' : 'Dispatched');
 }
 
-export function workerNode(w:WorkerRecord, cap:number):Agent {
-  const slot = Number(w.id.at(-1));
+export function workerNode(w:WorkerRecord, cap:number, slot=Number(w.id.at(-1))):Agent {
   const origin = w.role === 'red' ? 190 : 650;
   const offset = cap === 1 ? 0 : (slot % 2 ? 91 : -91);
   return { id:w.id, kind:'worker', role:w.role, worker:w, width:166, height:62,
@@ -36,26 +36,24 @@ function divisionStatus({ frame,offline,stale }:View, role:Division, active:numb
   return `${active}/${frame.team.limits[role]} dispatched`;
 }
 
-// Slots, not array indices: a sibling appearing never moves an existing worker.
-function narrow(node:Agent):Agent {
+function narrow(node:Agent,slot=Number(node.id.at(-1))):Agent {
   const x = node.role === 'red' ? 104 : 318;
-  if (node.worker) return { ...node, x, y:260+Number(node.id.at(-1))*82 };
+  if (node.worker) return { ...node, x, y:260+slot*82 };
   if (node.role) return { ...node, width:196, x, y:158 };
   return { ...node, width:196, x:node.kind === 'omega' ? 104 : 318, y:45 };
 }
 
 export function network(view:View, positions:Positions, folded:Partial<Record<Division,boolean>>, results:ReadonlySet<string>, compact=false) {
   const { frame, offline, stale } = view;
-  const place = (node:Agent) => ({ ...(compact ? narrow(node) : node), ...positions[node.id] });
+  const place = (node:Agent,slot?:number) => ({ ...(compact ? narrow(node,slot) : node), ...positions[node.id] });
   const coordinator = place({ id:'omega', kind:'omega', title:'Omega Coordinator', width:254, height:80, x:420,y:58,
     status:offline ? 'Disconnected' : stale ? 'Last known' : frame.status });
   const arbiter = place({ id:'arbiter', kind:'arbiter', title:'Independent Arbiter', status:'No telemetry',
     width:208, height:70, x:420, y:frame.team ? 183 : 287 });
   const nodes = [coordinator,arbiter];
   const edges:Circuit[] = [{ from:coordinator, to:arbiter, dispatch:false, result:false }];
-  const wave = (frame.active ?? frame.last)?.trialId;
   for (const role of divisions) {
-    const jobs = frame.team?.workers.filter(w => w.role === role && w.trialId === wave) ?? [];
+    const jobs = currentWorkers(frame,role);
     const dispatch = jobs.some(w => transmitting(view,w));
     const active = jobs.filter(w => w.dispatched !== undefined && w.finished === undefined).length;
     const manager = place({ id:role, kind:'manager', role, title:managerName(role), width:236, height:78,
@@ -64,8 +62,14 @@ export function network(view:View, positions:Positions, folded:Partial<Record<Di
     nodes.push(manager);
     edges.push({ from:coordinator, to:manager, dispatch, result:jobs.some(w => results.has(w.id)) });
     if (folded[role] || !frame.team) continue;
-    for (const w of jobs) {
-      const worker = place(workerNode(w,frame.team.limits[role]));
+    for (const [index,w] of jobs.entries()) {
+      // Pipeline suffixes are trial-local positions, not unique drawing slots.
+      const slot = frame.pipeline ? index : undefined;
+      const worker = place(workerNode(w,Math.max(jobs.length,frame.team.limits[role]),slot),slot);
+      if (frame.pipeline) {
+        worker.callSign = callSign(w.id);
+        worker.title = `${worker.callSign} / ${w.module}`;
+      }
       nodes.push(worker);
       edges.push({ from:manager, to:worker, dispatch:transmitting(view,w), result:results.has(w.id) });
     }

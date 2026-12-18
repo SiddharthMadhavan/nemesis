@@ -18,7 +18,7 @@ export function Timer({ ms }:{ ms:number }) {
       x += d === ':' ? 17 : 38;
       return <g key={i} fill="currentColor" transform={`translate(${offset} 2) skewX(-6)`}>
         {d === ':' ? <path d="M2 13h6v6H2zM2 35h6v6H2z"/> : bars.map((points,j) =>
-          <polygon key={points} points={points} opacity={segments[Number(d)].includes('abcdefg'[j]) ? 1 : 0.1}/>)}</g>;
+          <polygon key={points} points={points} className={segments[Number(d)].includes('abcdefg'[j]) ? 'lit' : 'unlit'}/>)}</g>;
     })}
   </svg>;
 }

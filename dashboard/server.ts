@@ -28,7 +28,7 @@ export async function readFeed(directory:string, selected:string | null):Promise
   const file = await open(target.path, 'r');
   try {
     const stat = await file.stat();
-    if (!stat.isFile() || stat.size > 512 * 1024) throw Error('Invalid dashboard file');
+    if (!stat.isFile() || stat.size > 8 * 1024 * 1024) throw Error('Invalid dashboard file');
     const data = await file.readFile('utf8');
     return { ids, run:parseRun(JSON.parse(data), target.id) };
   } finally { await file.close(); }

@@ -73,7 +73,10 @@ export const examples = [
   status, fields: status === 200 ? { stock: cancel ? stock : stock - qty, due } : {} as Record<string, number>,
 }));
 
-export async function publicChecks(image: string, sources: Snapshot, run = statelessChecks, cases = examples) {
+export type PublicCase = { request:{ method:string; url:string; payload:Record<string,number | boolean> & { refund:number } };
+  status:number; fields:Record<string,number> };
+
+export async function publicChecks(image: string, sources: Snapshot, run = statelessChecks, cases:PublicCase[] = examples) {
   const checks = await run(image, sources, { steps: cases });
   return { digest: digest(canonical(sources)), checks };
 }

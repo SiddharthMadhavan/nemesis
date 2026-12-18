@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { Console } from '../dashboard/App.js';
 import { demo } from '../dashboard/demo.js';
 import { eventsFor, stateLabel, type View } from '../dashboard/instruments.js';
+import { parseRun } from '../dashboard/schema.js';
 import { frameAt } from '../dashboard/playback.js';
 import { Command, Control, Omega, Quality, Strategy } from '../dashboard/stations.js';
 
@@ -45,6 +46,9 @@ test('source badge and transport distinguish demo, history, stale and disconnect
   }
   const historical = consoleFor(demo);
   assert.match(historical,/>Historical</);
+  assert.match(historical,/aria-label="CRT effects" aria-pressed="true"/);
+  assert.match(historical,/class="digits"[^>]+aria-label="00:12:15"/);
+  assert.match(historical,/<polygon[^>]+class="unlit"/);
   assert.match(historical,/Playback position/);
   assert.match(consoleFor(demo,true),/>Demo</);
   const first = demo.history[0];
@@ -56,6 +60,18 @@ test('source badge and transport distinguish demo, history, stale and disconnect
   const current = { ...running, started:Date.now(), deadline:Date.now()+21600000 };
   assert.match(consoleFor(current),/>Live snapshot</);
   assert.match(consoleFor(current,false,true),/Telemetry disconnected/);
+});
+
+test('timers follow the persisted duration and reject unsupported deadline windows', () => {
+  const elapsedMs = 28_800_000;
+  const run = parseRun({...demo,rehearsal:false,elapsedMs,deadline:demo.started+elapsedMs},demo.id);
+  const markup = render(Control,{ ...display(0),run,frame:frameAt(run,elapsedMs) });
+  assert.match(markup,/Shift elapsed \/ 8h/);
+  assert.match(markup,/08:00:00/);
+  assert.match(render(Control,display(0)),/Shift elapsed \/ 6h/);
+  for (const delta of [0,1,elapsedMs+1,9*3_600_000]) {
+    assert.throws(() => parseRun({...demo,deadline:demo.started+delta},demo.id));
+  }
 });
 
 test('empty budget stop and older receipts do not manufacture verification or activity counts', () => {

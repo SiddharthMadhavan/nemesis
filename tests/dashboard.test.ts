@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
-import { demo } from '../dashboard/demo.js';
+import { demo, teamDemo } from '../dashboard/demo.js';
 import { clock, frameAt, historicalDraft, liveTime, rewards, staleMs, startOf } from '../dashboard/playback.js';
 import { parseRun } from '../dashboard/schema.js';
 import { dashboardServer, readFeed } from '../dashboard/server.js';
@@ -39,6 +39,38 @@ test('projection discards extra fields at every level and rejects invalid eviden
     assert.throws(() => parseRun({ ...demo, history },demo.id));
   }
   assert.equal(historicalDraft(run,frameAt(run,run.elapsedMs)),false);
+});
+
+test('maximum commerce feed accepts 256 arms, 2560 waves and 5120 workers without relaxing identity or budget checks', async t => {
+  const path = directory(t);
+  const run = { ...teamDemo,status:'attempt-budget',budget:{maximum:6400,adaptive:3200,fixed:3199},
+    history:[] as typeof teamDemo.history,results:[] as typeof teamDemo.results,
+    team:{limits:{red:2,blue:2},workers:[] as NonNullable<typeof teamDemo.team>['workers']} };
+  const [first] = teamDemo.history;
+  for (let i=0;i<128;i++) {
+    const scenario = `commerce-${String(i+1).padStart(3,'0')}`;
+    for (const policy of ['adaptive','fixed'] as const) {
+      run.results.push({scenario,policy,initial:10,passed:10,trials:10});
+      for (let j=0;j<10;j++) {
+        const trialId = `${run.id}-${i}-${policy}-${j}`;
+        run.history.push({...first,trialId,scenario,policy,before:10,after:10,improved:false});
+        for (const worker of teamDemo.team!.workers.filter(w => w.role === 'red')) {
+          run.team.workers.push({...worker,trialId,id:`${trialId}-r${worker.id.at(-1)}`});
+        }
+      }
+    }
+  }
+  publishDashboard(path,run.id,run);
+  const parsed = (await readFeed(path,run.id)).run!;
+  assert.equal(parsed.team?.workers.length,5120);
+  assert.equal(parsed.history.length,2560);
+  assert.equal(parsed.budget?.fixed,3199);
+  assert.throws(() => parseRun({...run,budget:{...run.budget,fixed:3201}},run.id));
+  assert.throws(() => parseRun({...run,results:[...run.results,run.results[0]]},run.id));
+  assert.throws(() => parseRun({...run,history:[...run.history,first]},run.id));
+  assert.throws(() => parseRun({...run,team:{...run.team,workers:[...run.team.workers,run.team.workers[0]]}},run.id));
+  run.results[0].scenario = 'commerce-129';
+  assert.throws(() => parseRun(run,run.id));
 });
 
 test('playback reveals only completed outcomes, honors distinct arms and conditional Blue credit', () => {

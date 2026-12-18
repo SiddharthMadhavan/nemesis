@@ -71,10 +71,51 @@ export function summarize(rows: Observation[], workers?:WorkerRecord[]) {
   });
 }
 
+// Integrate half-open dispatch intervals. Three Red jobs overlapping one Blue
+// count once towards shared wall time, not three times.
+export function pipelineReport(workers:WorkerRecord[],elapsedMs:number) {
+  const changes = workers.flatMap(w => w.dispatched === undefined || w.finished === undefined ? [] : [
+    {role:w.role,at:w.dispatched,delta:1},{role:w.role,at:w.finished,delta:-1},
+  ]).sort((a,b) => a.at-b.at || a.delta-b.delta);
+  const active = {red:0,blue:0};
+  const peak = {red:0,blue:0};
+  const workerMs = {red:0,blue:0};
+  let prior = 0;
+  let overlapMs = 0;
+  for (const {role,at,delta} of changes) {
+    const dt = at-prior;
+    if (active.red && active.blue) overlapMs += dt;
+    workerMs.red += active.red*dt;
+    workerMs.blue += active.blue*dt;
+    active[role] += delta;
+    peak[role] = Math.max(peak[role],active[role]);
+    prior = at;
+  }
+  return {elapsedMs,overlapMs,peak,workerMs};
+}
+
+// Measure overlap from recorded dispatch intervals, never from configured capacity.
+export function calibrationReport(rows:Observation[], workers:WorkerRecord[], elapsedMs:number) {
+  const waves = rows.map(row => {
+    const jobs = workers.filter(w => w.trialId === row.trialId && w.dispatched !== undefined && w.finished !== undefined);
+    const overlap = (role:WorkerRecord['role']) => {
+      const group = jobs.filter(w => w.role === role);
+      return group.length === 2 && Math.max(...group.map(w => w.dispatched!)) < Math.min(...group.map(w => w.finished!));
+    };
+    return { policy:row.policy,redOverlap:overlap('red'),blueOverlap:overlap('blue') };
+  });
+  const usage = rows.flatMap(r => [r.redUsage,r.blueUsage]);
+  const attempts = usage.reduce((n,u) => n+u.attempts,0);
+  const full = waves.length === 2 && waves.every(w => w.redOverlap && w.blueOverlap) && !rows.some(r => r.review);
+  const perHour = (n:number) => full && elapsedMs > 0 ? n*3_600_000/elapsedMs : null;
+  return { full,waves,elapsedMs,attempts,reportedSteps:usage.reduce((n,u) => n+u.reportedSteps,0),
+    unreported:usage.reduce((n,u) => n+u.unreported,0),wavesPerHour:perHour(rows.length),attemptsPerHour:perHour(attempts) };
+}
+
 /** Only the explicit dashboard projection, never worker outputs, cases, credentials or source. */
 export function publishDashboard(directory: string, id: string, data: object) {
   const target = join(directory, `dashboard-${id}.json`);
   const temp = `${target}.${randomUUID()}.tmp`;
-  writeFileSync(temp, JSON.stringify(data, null, 2), { flag:'wx', mode:0o600 });
+  writeFileSync(temp, JSON.stringify(data), { flag:'wx', mode:0o600 });
   renameSync(temp, target);
 }

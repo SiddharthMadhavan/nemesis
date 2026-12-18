@@ -7,9 +7,31 @@ param(
   [switch]$Teams,
   [ValidateRange(1,4)][int]$RedWorkers = 2,
   [ValidateRange(1,4)][int]$BlueWorkers = 2,
+  [switch]$Calibration,
+  [switch]$Pipeline,
+  [ValidateRange(1,16)][int]$QueueCapacity,
+  [switch]$Legacy,
+  [ValidateRange(2,20000)][int]$MaxAttempts,
+  [ValidatePattern('^[1-8]$')][string]$Hours,
   [switch]$Shift
 )
 $ErrorActionPreference = 'Stop'
+if ($PSBoundParameters.ContainsKey('Hours') -and (!$Portfolio -or !$Shift)) { throw '-Hours requires -Portfolio -Shift' }
+$hasLimit = $PSBoundParameters.ContainsKey('MaxAttempts')
+$hasCapacity = $PSBoundParameters.ContainsKey('QueueCapacity')
+if ($hasCapacity -and !$Pipeline) { throw '-QueueCapacity requires -Pipeline' }
+if ($Pipeline) {
+  if (!$Portfolio -or $Legacy -or $Calibration) { throw 'Use -Portfolio -Pipeline without -Legacy or -Calibration' }
+  $Teams = $true
+  if (!$PSBoundParameters.ContainsKey('RedWorkers')) { $RedWorkers = 3 }
+  if (!$PSBoundParameters.ContainsKey('BlueWorkers')) { $BlueWorkers = 3 }
+  if (!$hasCapacity) { $QueueCapacity = 2 * $BlueWorkers }
+}
+if ($hasLimit -and (!$Portfolio -or $MaxAttempts % 2)) { throw 'Use an even -MaxAttempts with -Portfolio' }
+if ($Legacy -and (!$Portfolio -or !$Shift)) { throw '-Legacy requires -Portfolio -Shift' }
+if ($Calibration -and (!$Portfolio -or !$Teams -or $Shift -or $RedWorkers -ne 2 -or $BlueWorkers -ne 2 -or $hasLimit)) {
+  throw 'Use -Portfolio -Teams -Calibration without -Shift or -MaxAttempts; both worker limits must be 2'
+}
 if ($Teams -and !$Portfolio) { throw '-Teams requires -Portfolio' }
 if (!$Teams -and ($PSBoundParameters.ContainsKey('RedWorkers') -or $PSBoundParameters.ContainsKey('BlueWorkers'))) {
   throw 'Worker limits require -Teams'
@@ -20,7 +42,7 @@ $docker = Join-Path $env:ProgramFiles 'Docker\Docker\resources\bin\docker.exe'
 $git = Join-Path $env:ProgramFiles 'Git\cmd\git.exe'
 $previousDocker = $env:NEMESIS_DOCKER_BIN
 $mode = if ($Tirion) { 'tirion' } else { 'offline' }
-$budget = if ($Shift) { 'shift' } else { 'once' }
+$budget = if ($Calibration) { 'calibrate' } elseif ($Legacy) { 'legacy' } elseif ($Shift) { 'shift' } else { 'once' }
 function Check([string]$Operation) {
   if ($LASTEXITCODE -ne 0) { throw "$Operation failed (exit $LASTEXITCODE)" }
 }
@@ -62,6 +84,9 @@ try {
   if ($Portfolio) {
     $teamArgs = @()
     if ($Teams) { $teamArgs = @('teams', $RedWorkers, $BlueWorkers) }
+    if ($Pipeline) { $teamArgs += @('pipeline', $QueueCapacity) }
+    if ($hasLimit) { $teamArgs += @('attempts', $MaxAttempts) }
+    if ($Hours) { $teamArgs += @('hours', $Hours) }
     node --import tsx scripts/portfolio.ts $Id $image $mode $budget @teamArgs
   } else {
     node --import tsx scripts/demo.ts $Id $image $mode $budget

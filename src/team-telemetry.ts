@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { workerCapacity } from './portfolio-limits.js';
 import { Id } from './contracts.js';
 
 const limit = z.int().min(1).max(4);
@@ -18,5 +19,5 @@ export const workerRecord = z.discriminatedUnion('role',[
   assignment.extend({ role:z.literal('blue'), strategy:z.enum(['comparisons','rounding']) }),
 ]);
 export type WorkerRecord = z.infer<typeof workerRecord>;
-export const teamRecord = z.object({ limits:teamLimits, workers:z.array(workerRecord).max(160) });
+export const teamRecord = z.object({ limits:teamLimits, workers:z.array(workerRecord).max(workerCapacity) });
 export type TeamRecord = z.infer<typeof teamRecord>;

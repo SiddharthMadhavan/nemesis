@@ -1,10 +1,11 @@
 import { choose, mutation, type Trial } from './demo.js';
 import type { Snapshot } from './evaluation.js';
+import { trialsPerPolicy } from './portfolio-limits.js';
 
 export const policies = ['adaptive', 'fixed'] as const;
 export type Policy = typeof policies[number];
 export type Plan = Pick<Trial, 'red' | 'blue' | 'index'>;
-export const trialsPerPolicy = 10;
+export { trialsPerPolicy };
 
 /** Both arms see only their own current failing checks. Fixed scans in order, alternating operators
  * on repeated attempts at the same case. It never reads win rates or another scenario's outcomes. */

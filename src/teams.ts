@@ -1,3 +1,4 @@
+import type { Endurance } from './endurance.js';
 import { type Scenario } from '../fixtures/portfolio.js';
 import type { createStore, publicChecks } from '../fixtures/store.js';
 import { gain, workers, type Trial } from './demo.js';
@@ -9,19 +10,20 @@ import { digest } from './target.js';
 import { metrics, type Observation, type Proof } from './telemetry.js';
 import type { TeamRecord, WorkerRecord } from './team-telemetry.js';
 
-type Services = { now:() => number; createStore:typeof createStore; inspectProject:typeof inspectProject;
+export type Services = { now:() => number; createStore:typeof createStore; inspectProject:typeof inspectProject;
   runProjectShift:typeof runProjectShift; publicChecks:typeof publicChecks };
-type Arm = { files:Snapshot; checks:boolean[]; policy:Policy; local:Observation[] };
-type Allocation = { plan:Plan; reason:WorkerRecord['reason']; finding?:NonNullable<Proof['finding']> };
+export type Arm = { files:Snapshot; checks:boolean[]; policy:Policy; local:Observation[] };
+export type Allocation = { plan:Plan; reason:WorkerRecord['reason']; finding?:NonNullable<Proof['finding']> };
 type Context = {
   api:Services; scenario:Scenario; arm:Arm; team:TeamRecord; trialId:string; directory:string; image:string;
   live:boolean; deadline:number; started:number; seen:Set<string>;
   checkpoint:<T>(key:string, work:() => T | Promise<T>) => Promise<T>;
   update:(records:WorkerRecord[]) => void;
+  ledger?:Endurance;
 };
-const moduleFor = (i:number) => i < 4 ? 'inventory' : i < 12 ? 'pricing' : 'orders';
+export const moduleFor = (i:number) => i < 4 ? 'inventory' : i < 12 ? 'pricing' : 'orders';
 // One public failure family per module and strategy; e.g. the two last-stock examples share credit.
-const family = (p:Plan) => `${moduleFor(p.index)}:${p.red}`;
+export const family = (p:Plan) => `${moduleFor(p.index)}:${p.red}`;
 const count = (checks:boolean[]) => checks.filter(Boolean).length;
 
 export function allocate(team:TeamRecord, arm:Arm, history:Observation[], live:boolean, rehearsal:boolean) {
@@ -134,16 +136,17 @@ export async function teamWave(c:Context, allocation:ReturnType<typeof allocate>
   return { row, checks, files:winner?.receipt?.files ?? c.arm.files, records, keys };
 }
 
-type Receipt = { proof:Proof; candidate:string|null; files:Snapshot; omega:Observation['omega'] };
+export type Receipt = { proof:Proof; candidate:string|null; files:Snapshot; omega:Observation['omega'] };
 type Job = { record:WorkerRecord; plan:Plan; receipt?:Receipt };
-async function execute(c:Context, assignment:Allocation, record:WorkerRecord, workspace:{ root:string; revision:string }):Promise<Receipt> {
+type WorkerContext = Pick<Context,'api'|'arm'|'scenario'|'directory'|'image'|'deadline'|'live'|'ledger'>;
+export async function executeAssignment(c:WorkerContext, assignment:Allocation, record:WorkerRecord, workspace:{ root:string; revision:string }):Promise<Receipt> {
   const { api, arm, scenario, directory, image, deadline } = c;
   const project = api.inspectProject(workspace.root);
   if (project.revision !== workspace.revision || canonical(project.sources) !== canonical(arm.files) ||
       project.tests['tests/cart.test.ts'] !== scenario.suite) throw Error('Worker workspace changed');
   const { plan, finding } = assignment;
   const requirements = `${scenario.requirements} Assigned module: src/${record.module}.ts.`;
-  const result = await api.runProjectShift({ ...workers(plan, { history:arm.local },c.live,scenario.cases,requirements),
+  const result = await api.runProjectShift({ ...workers(plan, { history:arm.local },c.live,scenario.cases,requirements,c.ledger?.worker(arm.policy,record.id)),
     directory, image, shiftId:record.id, revision:workspace.revision, authorizedTarget:workspace.root,
     requirements, publicDemo:files => api.publicChecks(image,files,undefined,scenario.cases),
     publicTask:finding ? { role:'blue', finding, deadline } : { role:'red', deadline } });
@@ -179,7 +182,7 @@ async function batch(c:Context, records:WorkerRecord[], assignments:Allocation[]
     const done = await c.checkpoint(`finish-${id}`, async () => {
       let receipt:Receipt | undefined;
       if (workspace && dispatched !== null && c.api.now() < c.deadline) {
-        try { receipt = await execute(c,assignment,record,workspace); }
+        try { receipt = await executeAssignment(c,assignment,record,workspace); }
         catch { /* Never expose diagnostics or retry an ambiguous external effect. */ }
       }
       return { receipt, at:c.api.now() };
@@ -197,7 +200,7 @@ async function batch(c:Context, records:WorkerRecord[], assignments:Allocation[]
   });
 }
 
-function classify(c:Context, job:Job):WorkerRecord['outcome'] {
+export function classify(c:Pick<Context,'arm'|'live'>, job:Job):WorkerRecord['outcome'] {
   const proof = job.receipt?.proof;
   if (!proof) return job.record.dispatched === undefined ? 'budget' : 'failed';
   if (metrics(proof,c.arm.checks,c.live).review) return 'review';
